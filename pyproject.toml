@@ -67,7 +67,9 @@ package-dir = { "" = "src" }
 where = ["src"]
 namespaces = true
 include = ["mmctr", "mmctr.*"]
-exclude = ["mmctr.analysis", "mmctr.analysis.*"]
+
+[tool.setuptools.package-data]
+"mmctr.analysis" = ["README.md", "*/README.md"]
 
 [tool.ruff]
 line-length = 100

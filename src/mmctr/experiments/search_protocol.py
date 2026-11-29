@@ -1,10 +1,9 @@
-"""Shared categorical random search and allocated single-GPU tuning budget."""
+"""Random-search candidates and trial/time limits."""
 
 import math
 import time
 from copy import deepcopy
 from typing import Any, Dict, List, Mapping, Optional
-
 
 MAX_TRIALS = 50
 MAX_GPU_HOURS = 50
@@ -22,7 +21,7 @@ def shared_candidates(
     model_space: Optional[Mapping[str, Any]] = None,
     max_trials: int = MAX_TRIALS,
 ) -> List[Dict[str, Any]]:
-    """Draw the requested trials, independently of model and training RNGs."""
+    """Sample candidates without consuming the model or training RNG state."""
     TuningBudget(max_trials=max_trials)
     try:
         import optuna
@@ -41,7 +40,7 @@ def shared_candidates(
     ):
         raise ValueError("fixed model overrides cannot replace searched model parameters")
     sampler = optuna.samplers.RandomSampler(seed=SEARCH_SEED)
-    # The sampler needs no objective feedback for independent random draws.
+    # Random sampling does not depend on trial scores.
     study = optuna.create_study(direction="maximize", sampler=sampler)
     candidates = []
     for _ in range(max_trials):
@@ -58,15 +57,14 @@ def shared_candidates(
         )
         study.tell(trial, 0.0)
     if extra:
-        # Keep the shared draws paired across models with different extra dimensions.
+        # A separate stream keeps shared draws identical across models.
         model_study = optuna.create_study(
             direction="maximize", sampler=optuna.samplers.RandomSampler(seed=MODEL_SEARCH_SEED)
         )
         for candidate in candidates:
             trial = model_study.ask()
             for name, choices in extra.items():
-                # Optuna categorical choices must be primitives. Decode structured
-                # values from stable indices and persist their actual values.
+                # Optuna cannot sample lists/dicts directly; sample their indices.
                 if any(isinstance(value, (list, dict)) for value in choices):
                     index = trial.suggest_categorical("model." + name, list(range(len(choices))))
                     value = deepcopy(choices[index])
@@ -78,11 +76,11 @@ def shared_candidates(
 
 
 class TuningBudgetExceeded(RuntimeError):
-    """The current trial has exhausted the study's allocated GPU wall time."""
+    """The current trial exceeded the study's GPU or total time limit."""
 
 
 class TuningBudget:
-    """Count attempted trials and trial wall time on one allocated CUDA device.
+    """Track attempts and elapsed trial time, separately for CPU and GPU.
 
     CPU trial time is recorded separately and does not consume GPU-hours. A CUDA
     trial includes construction, fitting, validation and cleanup; final evaluation
@@ -162,7 +160,7 @@ class TuningBudget:
 
 
 class BudgetedLoader:
-    """Keep train/validation iteration within a cooperative tuning deadline."""
+    """Check the search deadline before loading and yielding each batch."""
 
     def __init__(self, loader, budget: TuningBudget) -> None:
         self.loader = loader

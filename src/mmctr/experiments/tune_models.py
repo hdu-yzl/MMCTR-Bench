@@ -1,30 +1,29 @@
 """Select dataset/model pairs and run budgeted Optuna searches sequentially."""
 
 import argparse
-from datetime import datetime, timezone
-from pathlib import Path
 import shlex
 import subprocess
 import sys
-from typing import Optional, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Optional, Sequence
 from uuid import uuid4
 
 from mmctr.config import load_model_config
 from mmctr.experiments.search_protocol import TuningBudget
 
-
 ROOT = Path(__file__).resolve().parents[3]
 DATASETS = ("antm2c", "microlens", "tiktok", "ebnerd")
 
 
-def _names(value):
+def _parse_names(value: str) -> List[str]:
     names = [part.strip().lower() for part in value.split(",")]
     if not all(names) or len(set(names)) != len(names):
         raise ValueError("names must be nonempty, unique and comma-separated")
     return names
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--datasets", required=True, help="comma-separated datasets, or all")
     parser.add_argument("--models", required=True, help="comma-separated models, paper, or all")
@@ -44,31 +43,43 @@ def build_parser():
     return parser
 
 
-def commands_for(args):
+def _select_models(selection: str) -> List[str]:
     from mmctr.models import available_models
     from mmctr.models.common.registry import model_spec
 
+    if selection in ("all", "paper"):
+        models = list(available_models())
+        if selection == "paper":
+            models = [name for name in models if name not in ("dnn_mm", "dnn_mm_seq")]
+    else:
+        models = [model_spec(name).name for name in _parse_names(selection)]
+    if len(models) != len(set(models)):
+        raise ValueError("model aliases select the same model more than once")
+    return models
+
+
+def _study_prefix(requested_prefix: Optional[str]) -> str:
+    prefix = requested_prefix
+    if not prefix:
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+        prefix = timestamp + "-" + uuid4().hex[:8]
+    if Path(prefix).name != prefix or prefix in (".", ".."):
+        raise ValueError("study-prefix must be a single directory name")
+    return prefix
+
+
+def commands_for(args: argparse.Namespace) -> List[List[str]]:
+    """Validate every requested pair before returning any executable commands."""
     TuningBudget(
         max_trials=args.max_trials, max_gpu_hours=args.max_gpu_hours, max_hours=args.max_hours
     )
     if args.num_threads < 1 or not 0 <= args.seed < 2**32 or args.cuda < -1:
         raise ValueError("invalid thread count, seed or CUDA index")
-    datasets = list(DATASETS) if args.datasets == "all" else _names(args.datasets)
+    datasets = list(DATASETS) if args.datasets == "all" else _parse_names(args.datasets)
     if set(datasets) - set(DATASETS):
         raise ValueError("unknown dataset")
-    if args.models in ("all", "paper"):
-        models = list(available_models())
-        if args.models == "paper":
-            models = [m for m in models if m not in ("dnn_mm", "dnn_mm_seq")]
-    else:
-        models = [model_spec(name).name for name in _names(args.models)]
-    if len(models) != len(set(models)):
-        raise ValueError("model aliases select the same model more than once")
-    prefix = args.study_prefix or (
-        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
-    )
-    if Path(prefix).name != prefix or prefix in (".", ".."):
-        raise ValueError("study-prefix must be a single directory name")
+    models = _select_models(args.models)
+    prefix = _study_prefix(args.study_prefix)
     commands = []
     for dataset in datasets:
         for model in models:

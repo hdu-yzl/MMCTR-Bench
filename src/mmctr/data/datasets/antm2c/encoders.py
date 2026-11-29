@@ -90,7 +90,7 @@ def load_tar_images(archive: Path, member_names: Sequence[str]) -> Mapping[str, 
 
 
 class BertPoolerEncoder:
-    """Match the legacy AntM2C BERT pooler-output extraction semantics."""
+    """Extract AntM2C text features from BERT pooler outputs."""
 
     def __init__(self, checkpoint: Path, device: str) -> None:
         import torch
@@ -121,7 +121,7 @@ class BertPoolerEncoder:
 
 
 class ChineseClipImageEncoder:
-    """Match the legacy unnormalised ChineseCLIP image-feature extraction."""
+    """Extract unnormalised ChineseCLIP image features."""
 
     def __init__(self, checkpoint: Path, device: str) -> None:
         import torch

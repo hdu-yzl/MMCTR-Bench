@@ -1,4 +1,4 @@
-"""Private layers used by migrated CTR baselines."""
+"""Shared embedding, interaction and prediction layers for CTR models."""
 
 from typing import Iterable, Optional
 

@@ -20,9 +20,9 @@ def load_pretraining_config(
 ) -> Tuple[TrainingConfig, Dict[str, Any], Dict[str, Any]]:
     """Resolve model-owned fitting parameters and dataset paths, then seed fitting."""
     parameters = load_model_config(project_root / "configs/models", dataset, quantizer)
-    training = resolve_training_config(
-        parameters["pretraining" if quantizer == "psrq" else "training"], project_root
-    )
+    # PSRQ keeps quantizer optimization separate from downstream CTR training.
+    training_key = "pretraining" if quantizer == "psrq" else "training"
+    training = resolve_training_config(parameters[training_key], project_root)
     catalog = load_yaml_mapping(project_root / "configs/datasets/catalog.yaml")
     local_paths = None
     if use_local_data:

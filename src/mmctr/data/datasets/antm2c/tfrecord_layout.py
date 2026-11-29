@@ -10,8 +10,8 @@ from mmctr.core import ContractError
 
 
 @dataclass(frozen=True)
-class LegacyAntM2CLayout:
-    """Shape and ID rules required to decode the frozen legacy TFRecord schema."""
+class AntM2CTFRecordLayout:
+    """Feature dimensions and ID offsets for AntM2C TFRecords."""
 
     text_dimension: int = 768
     image_dimension: int = 512
@@ -40,8 +40,8 @@ def _natural_shard_key(path: Path) -> Tuple[int, str]:
     return (int(match.group(1)) if match else -1, path.name)
 
 
-def discover_legacy_records(source_dir: Path) -> Mapping[str, Tuple[Path, ...]]:
-    """Discover exactly the split files consumed by the frozen legacy training loader."""
+def discover_tfrecords(source_dir: Path) -> Mapping[str, Tuple[Path, ...]]:
+    """Find training, validation and test TFRecord shards in numeric order."""
 
     source_dir = Path(source_dir)
     train = tuple(sorted(source_dir.glob("train_shuffle_*.tfrecord"), key=_natural_shard_key))
@@ -54,5 +54,5 @@ def discover_legacy_records(source_dir: Path) -> Mapping[str, Tuple[Path, ...]]:
     }
     missing = [name for name, paths in result.items() if not paths]
     if missing:
-        raise ContractError("legacy AntM2C split TFRecords are missing: {}".format(missing))
+        raise ContractError("AntM2C split TFRecords are missing: {}".format(missing))
     return MappingProxyType(result)

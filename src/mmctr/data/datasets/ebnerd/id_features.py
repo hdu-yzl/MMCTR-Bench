@@ -5,7 +5,7 @@ import shutil
 import tempfile
 from collections import Counter
 from pathlib import Path
-from typing import Dict, Set
+from typing import Dict, List, Set
 
 import numpy as np
 
@@ -36,7 +36,7 @@ NUM_NAMES = (
     + [CONTEXT_NAMES[28 + i] for i in CONTEXT_KEEP]
     + CROSS_NAMES
 )
-# Values were transformed by fixed clipping/log scales in the audited v3 materialization.
+# Input values use fixed clipping and log scales from the attribute stage.
 # Binning those values is equivalent to fixed non-uniform boundaries in original units.
 EDGES = [0.0, 0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.99, 1.0]
 
@@ -59,7 +59,7 @@ def categorical_bag(value, vocabulary, missing, unknown, width=BAG_WIDTH):
 
 
 def numeric_values(dense):
-    # v3 layout: article 228, profile 240, context 38, interactions 11.
+    # Attribute layout: article 228, profile 240, context 38, interactions 11.
     profile_start = ARTICLE_DIM
     context_start = ARTICLE_DIM + len(PROFILE_NAMES)
     return np.concatenate(
@@ -79,154 +79,211 @@ def numeric_ids(values, offsets):
     return np.searchsorted(np.asarray(EDGES), values, side="right") + np.asarray(offsets)
 
 
-def prepare_id_features(source_dir, raw_dir, output_dir):
-    source, raw, output = [Path(p).resolve() for p in (source_dir, raw_dir, output_dir)]
-    if source == output or source in output.parents or output in source.parents:
-        raise ContractError("ID feature source/output must be separate")
-    parent = validate_ebnerd(source)
-    if parent.version != "ebnerd-small-canonical-v3":
-        raise ContractError("ID conversion requires audited v3 feature materialization")
-    for name, digest in parent.metadata["source_sha256"].items():
-        if sha256_file(raw / name) != digest:
-            raise ContractError("raw source hash mismatch: " + name)
-    if output.exists():
-        result = validate_ebnerd(output)
-        if result.metadata.get("id_features", {}).get("parent_fingerprint") != parent.fingerprint:
-            raise ContractError("ID output has a different parent")
-        return result
-    articles = {int(r["article_id"]): r for r in rows(raw / "ebnerd_small/articles.parquet")}
-    original = np.load(source / "item_features/original_item_ids.npy")
-    item_offset = parent.id_offsets["item"]
-    selected_items = set(
-        original[
-            np.unique(np.load(source / "splits/train/item_ids.npy")) - item_offset + 1
-        ].tolist()
-    )
-    users = np.load(source / "mappings/original_user_ids.npy")
-    train_encoded_users = np.unique(np.load(source / "splits/train/user_ids.npy"))
-    # The user mapping has a padding entry at position zero.
-    selected_users = set(users[train_encoded_users].tolist())
+def _load_history_categories(raw_path: Path, articles):
+    """Count article categories in each user's fixed upstream history."""
     histories = {}
     profile_categories = {}
-    for official in ("train", "validation"):
+    for source_split in ("train", "validation"):
         history = {
-            int(r["user_id"]): r for r in rows(raw / "ebnerd_small" / official / "history.parquet")
+            int(row["user_id"]): row
+            for row in rows(raw_path / "ebnerd_small" / source_split / "history.parquet")
         }
-        histories[official] = history
-        cats = {}
-        for uid, h in history.items():
+        histories[source_split] = history
+        user_categories: Dict[int, Dict[str, List[str]]] = {}
+        for user_id, history_row in history.items():
             counters: Dict[str, Counter] = {name: Counter() for name in ARTICLE_CATS}
-            for aid in h["article_id_fixed"]:
-                a = articles.get(int(aid), {})
+            for article_id in history_row["article_id_fixed"]:
+                article = articles.get(int(article_id), {})
                 for name in ARTICLE_CATS:
-                    counters[name].update(tokens(a.get(name)))
-            cats[uid] = {
-                name: [v for v, _ in sorted(c.items(), key=lambda p: (-p[1], p[0]))[:BAG_WIDTH]]
-                for name, c in counters.items()
-            }
-            if official == "train" and uid in selected_users:
-                selected_items.update(h["article_id_fixed"])
-        profile_categories[official] = cats
+                    counters[name].update(tokens(article.get(name)))
+            user_categories[user_id] = {}
+            for name, counts in counters.items():
+                # Break frequency ties lexically so the encoded history is reproducible.
+                ranked_values = sorted(counts.items(), key=lambda entry: (-entry[1], entry[0]))
+                user_categories[user_id][name] = [value for value, _ in ranked_values[:BAG_WIDTH]]
+        profile_categories[source_split] = user_categories
+    return histories, profile_categories
+
+
+def _fit_category_vocabularies(
+    source_path: Path,
+    raw_path: Path,
+    articles,
+    original_item_ids,
+    item_offset: int,
+    histories,
+    profile_categories,
+):
+    """Collect category values from local training rows and their prior histories."""
+    selected_items = set(
+        original_item_ids[
+            np.unique(np.load(source_path / "splits/train/item_ids.npy")) - item_offset + 1
+        ].tolist()
+    )
+    original_user_ids = np.load(source_path / "mappings/original_user_ids.npy")
+    train_encoded_users = np.unique(np.load(source_path / "splits/train/user_ids.npy"))
+    # The user mapping has a padding entry at position zero.
+    selected_users = set(original_user_ids[train_encoded_users].tolist())
+    for user_id, history_row in histories["train"].items():
+        if user_id in selected_users:
+            selected_items.update(history_row["article_id_fixed"])
     vocab_values: Dict[str, Set[str]] = {name: set() for name in CAT_NAMES}
-    for aid in selected_items:
+    for article_id in selected_items:
         for name in ARTICLE_CATS:
-            vocab_values[name].update(tokens(articles.get(int(aid), {}).get(name)))
-    for uid in selected_users:
+            vocab_values[name].update(tokens(articles.get(int(article_id), {}).get(name)))
+    for user_id in selected_users:
         for name in ARTICLE_CATS:
-            vocab_values["history_" + name].update(profile_categories["train"][uid][name])
-    train_impressions = set(np.unique(np.load(source / "splits/train/impression_ids.npy")).tolist())
-    for r in rows(raw / "ebnerd_small/train/behaviors.parquet"):
-        if int(r["impression_id"]) in train_impressions:
-            r.update(hour=r["impression_time"].hour, weekday=r["impression_time"].weekday())
+            vocab_values["history_" + name].update(profile_categories["train"][user_id][name])
+    train_impressions = set(
+        np.unique(np.load(source_path / "splits/train/impression_ids.npy")).tolist()
+    )
+    for row in rows(raw_path / "ebnerd_small/train/behaviors.parquet"):
+        if int(row["impression_id"]) in train_impressions:
+            row.update(hour=row["impression_time"].hour, weekday=row["impression_time"].weekday())
             for name in CONTEXT_CATS:
-                vocab_values[name].update(tokens(r.get(name)))
-    cursor = parent.metadata["max_encoded_id"] + 1
+                vocab_values[name].update(tokens(row.get(name)))
+    return vocab_values
+
+
+def _allocate_feature_ids(vocab_values, next_feature_id: int):
+    """Give each field a disjoint ID range after the existing user/item IDs."""
     fields = []
     vocabularies = {}
     for name in CAT_NAMES:
         values = sorted(vocab_values[name])
-        mapping = {v: cursor + 2 + i for i, v in enumerate(values)}
+        mapping = {value: next_feature_id + 2 + index for index, value in enumerate(values)}
         fields.append(
             {
                 "name": name,
                 "kind": "categorical",
-                "start": cursor,
-                "missing": cursor,
-                "unknown": cursor + 1,
-                "end": cursor + 1 + len(values),
+                "start": next_feature_id,
+                "missing": next_feature_id,
+                "unknown": next_feature_id + 1,
+                "end": next_feature_id + 1 + len(values),
                 "width": BAG_WIDTH,
             }
         )
         vocabularies[name] = mapping
-        cursor += 2 + len(values)
-    offsets = []
+        next_feature_id += 2 + len(values)
+    numeric_offsets = []
     for name in NUM_NAMES:
-        offsets.append(cursor)
+        numeric_offsets.append(next_feature_id)
         fields.append(
             {
                 "name": name,
                 "kind": "bucket",
-                "start": cursor,
-                "end": cursor + len(EDGES),
+                "start": next_feature_id,
+                "end": next_feature_id + len(EDGES),
                 "width": 1,
             }
         )
-        cursor += len(EDGES) + 1
+        next_feature_id += len(EDGES) + 1
+
+    return fields, vocabularies, numeric_offsets, next_feature_id
+
+
+def prepare_id_features(source_dir: Path, raw_dir: Path, output_dir: Path) -> DatasetManifest:
+    """Fit training vocabularies and publish categorical arrays with fixed numeric buckets."""
+    source_path = Path(source_dir).resolve()
+    raw_path = Path(raw_dir).resolve()
+    output_path = Path(output_dir).resolve()
+    if (
+        source_path == output_path
+        or source_path in output_path.parents
+        or output_path in source_path.parents
+    ):
+        raise ContractError("ID feature source/output must be separate")
+    parent = validate_ebnerd(source_path)
+    if parent.version != "ebnerd-small-canonical-v3":
+        raise ContractError("ID conversion requires the enriched attribute dataset")
+    for name, digest in parent.metadata["source_sha256"].items():
+        if sha256_file(raw_path / name) != digest:
+            raise ContractError("raw source hash mismatch: " + name)
+    if output_path.exists():
+        result = validate_ebnerd(output_path)
+        if result.metadata.get("id_features", {}).get("parent_fingerprint") != parent.fingerprint:
+            raise ContractError("ID output has a different parent")
+        return result
+    articles = {
+        int(row["article_id"]): row for row in rows(raw_path / "ebnerd_small/articles.parquet")
+    }
+    original_item_ids = np.load(source_path / "item_features/original_item_ids.npy")
+    histories, profile_categories = _load_history_categories(raw_path, articles)
+    vocab_values = _fit_category_vocabularies(
+        source_path,
+        raw_path,
+        articles,
+        original_item_ids,
+        parent.id_offsets["item"],
+        histories,
+        profile_categories,
+    )
+    fields, vocabularies, numeric_offsets, next_feature_id = _allocate_feature_ids(
+        vocab_values, parent.metadata["max_encoded_id"] + 1
+    )
 
     def encode(name, value):
-        f = fields[CAT_NAMES.index(name)]
-        return categorical_bag(value, vocabularies[name], f["missing"], f["unknown"])
+        field = fields[CAT_NAMES.index(name)]
+        return categorical_bag(value, vocabularies[name], field["missing"], field["unknown"])
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=str(output.parent), prefix=".ebnerd-ids-") as temp:
-        stage = Path(temp) / "dataset"
-        shutil.copytree(source, stage)
-        dest = stage / "categorical"
-        dest.mkdir()
-        article_ids = np.stack(
-            [
-                np.stack([encode(n, articles.get(int(i), {}).get(n)) for n in ARTICLE_CATS])
-                for i in original
-            ]
-        )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        dir=str(output_path.parent), prefix=".ebnerd-ids-"
+    ) as temporary_dir:
+        staging_dir = Path(temporary_dir) / "dataset"
+        shutil.copytree(source_path, staging_dir)
+        categorical_dir = staging_dir / "categorical"
+        categorical_dir.mkdir()
+        article_rows = []
+        for article_id in original_item_ids:
+            article = articles.get(int(article_id), {})
+            encoded_fields = [encode(name, article.get(name)) for name in ARTICLE_CATS]
+            article_rows.append(np.stack(encoded_fields))
+        article_ids = np.stack(article_rows)
+        del article_rows
         article_ids[0] = 0
-        np.save(dest / "articles.npy", article_ids)
-        for official, splits in (("train", ("train", "val")), ("validation", ("test",))):
-            profile_ids = np.stack(
-                [
-                    np.stack(
-                        [
-                            encode("history_" + n, profile_categories[official][uid][n])
-                            for n in ARTICLE_CATS
-                        ]
-                    )
-                    for uid in sorted(histories[official])
+        np.save(categorical_dir / "articles.npy", article_ids)
+        for source_split, splits in (("train", ("train", "val")), ("validation", ("test",))):
+            profile_rows = []
+            for user_id in sorted(histories[source_split]):
+                categories = profile_categories[source_split][user_id]
+                encoded_fields = [
+                    encode("history_" + name, categories[name]) for name in ARTICLE_CATS
                 ]
-            )
-            np.save(dest / (official + "_profiles.npy"), profile_ids)
+                profile_rows.append(np.stack(encoded_fields))
+            profile_ids = np.stack(profile_rows)
+            del profile_rows
+            np.save(categorical_dir / (source_split + "_profiles.npy"), profile_ids)
             for split in splits:
-                unique = np.unique(np.load(source / "splits" / split / "impression_ids.npy"))
-                lookup = {int(v): i for i, v in enumerate(unique)}
-                context_ids = np.zeros((len(unique), len(CONTEXT_CATS), BAG_WIDTH), dtype=np.int64)
-                for r in rows(raw / "ebnerd_small" / official / "behaviors.parquet"):
-                    iid = int(r["impression_id"])
-                    if iid in lookup:
-                        r.update(
-                            hour=r["impression_time"].hour, weekday=r["impression_time"].weekday()
+                impression_ids = np.unique(
+                    np.load(source_path / "splits" / split / "impression_ids.npy")
+                )
+                impression_indices = {
+                    int(value): index for index, value in enumerate(impression_ids)
+                }
+                context_ids = np.zeros(
+                    (len(impression_ids), len(CONTEXT_CATS), BAG_WIDTH), dtype=np.int64
+                )
+                for row in rows(raw_path / "ebnerd_small" / source_split / "behaviors.parquet"):
+                    impression_id = int(row["impression_id"])
+                    if impression_id in impression_indices:
+                        row.update(
+                            hour=row["impression_time"].hour,
+                            weekday=row["impression_time"].weekday(),
                         )
-                        context_ids[lookup[iid]] = np.stack(
-                            [encode(n, r.get(n)) for n in CONTEXT_CATS]
+                        context_ids[impression_indices[impression_id]] = np.stack(
+                            [encode(field_name, row.get(field_name)) for field_name in CONTEXT_CATS]
                         )
-                np.save(dest / (split + "_context.npy"), context_ids)
+                np.save(categorical_dir / (split + "_context.npy"), context_ids)
         metadata = dict(parent.metadata)
         metadata["base_max_encoded_id"] = metadata["max_encoded_id"]
-        metadata["max_encoded_id"] = cursor - 1
+        metadata["max_encoded_id"] = next_feature_id - 1
         metadata["id_features"] = {
             "protocol": "field-buckets-shared-embedding-v1",
             "fields": fields,
             "vocabularies": vocabularies,
             "numeric_edges": EDGES,
-            "numeric_offsets": offsets,
+            "numeric_offsets": numeric_offsets,
             "parent_fingerprint": parent.fingerprint,
             "extra_fields": len(fields),
             "fit_scope": "local training candidates, training users' prior fixed history and training impressions",
@@ -234,11 +291,12 @@ def prepare_id_features(source_dir, raw_dir, output_dir):
             "embedding": "same global table and latent_dim as user_id and item_id",
         }
         metadata["output_sha256"] = {
-            p.relative_to(stage).as_posix(): sha256_file(p) for p in sorted(stage.rglob("*.npy"))
+            array_path.relative_to(staging_dir).as_posix(): sha256_file(array_path)
+            for array_path in sorted(staging_dir.rglob("*.npy"))
         }
         payload = parent.to_dict(include_fingerprint=False)
         payload.update(version=VERSION, metadata=metadata)
         manifest = DatasetManifest(**payload)
-        save_manifest(manifest, stage / "manifest.json")
-        os.replace(str(stage), str(output))
+        save_manifest(manifest, staging_dir / "manifest.json")
+        os.replace(str(staging_dir), str(output_path))
     return manifest

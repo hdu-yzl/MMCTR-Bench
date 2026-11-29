@@ -1,11 +1,7 @@
-# TikTok raw inputs
+# TikTok Inputs
 
-The user must obtain this TikTok layout through the official
-[HKUDS/MMSSL repository](https://github.com/HKUDS/MMSSL) associated with Wei et al., *Multi-Modal
-Self-Supervised Learning for Recommendation* (WWW 2023), or another authorized route. No
-independent redistribution permission is supplied by MMCTR-Bench.
-
-Place the official split files and upstream features exactly as follows:
+Obtain the split files and extracted features through [HKUDS/MMSSL](https://github.com/HKUDS/MMSSL), following the provider's terms.
+Place them here:
 
 ```text
 data/raw/tiktok/
@@ -17,9 +13,5 @@ data/raw/tiktok/
 └── audio_feat.npy
 ```
 
-The NumPy files are already-extracted modality features, not raw media. The canonical processor
-rebuilds causal CTR samples and storage layout; it does not rerun text, image, or audio encoders.
-
-Generate the canonical store with `prepare_tiktok(Path("data/raw/tiktok"),
-Path("data/processed/tiktok/canonical-v1"))` from
-`mmctr.data.datasets.tiktok.preprocessing`.
+The converter uses these embeddings directly and builds history prefixes in source list order, without reliable timestamps.
+See [TikTok preprocessing](../../../docs/data.md#tiktok-canonical-v1) for the command and negative-sampling rules.

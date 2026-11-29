@@ -1,4 +1,4 @@
-"""Validation-only model selection with an explicit frozen final-test boundary."""
+"""Select parameters on validation, then test the frozen winner once."""
 
 import json
 import math
@@ -16,8 +16,7 @@ from .model_search import (
     MODEL_SEARCH_SPACES,
     PRETRAINING_SEARCH_SPACES,
 )
-from .search_protocol import MODEL_SEARCH_SEED, SHARED_SEARCH_SPACE, SEARCH_SEED, shared_candidates
-
+from .search_protocol import MODEL_SEARCH_SEED, SEARCH_SEED, SHARED_SEARCH_SPACE, shared_candidates
 
 TUNING_SCHEMA_VERSION = 1
 
@@ -25,10 +24,10 @@ TUNING_SCHEMA_VERSION = 1
 def load_tuning_search(
     path=None, model_name=None, *, max_trials=50
 ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
-    """Resolve common and model-specific search, or exploratory explicit candidates.
+    """Load random-search settings or an explicit candidate list.
 
-    A YAML containing only ``model`` fixes variant-specific controls while leaving
-    all searched dimensions unchanged. Legacy ``candidates`` lists keep their order.
+    A ``model`` mapping fixes parameters outside the search space.
+    Explicit ``candidates`` lists keep their order.
     """
     from mmctr.config import load_yaml_mapping
 
@@ -101,7 +100,7 @@ def _atomic_json(path: Path, values: Mapping[str, Any]) -> None:
 
 @dataclass(frozen=True)
 class TuningTrial:
-    """One recorded run and the exact candidate configuration it evaluated."""
+    """A trial result and the exact configuration used to produce it."""
 
     trial_id: str
     config: Mapping[str, Any]
@@ -119,7 +118,7 @@ class TuningTrial:
 
 @dataclass(frozen=True)
 class FrozenSelection:
-    """Immutable provenance required before constructing the one final-test task."""
+    """The selected configuration and validation record, frozen before testing."""
 
     study_id: str
     experiment_id: str
@@ -181,7 +180,7 @@ class ValidationOnlyTuner:
                 )
 
     def record_trials(self, trials: Sequence[TuningTrial]) -> None:
-        """Persist partial history, including failed and budget-interrupted attempts."""
+        """Save partial history, including failed and interrupted attempts."""
         self._validate_trial_metrics(trials)
         _atomic_json(
             self.study_dir / "trial_history.json",
@@ -210,7 +209,7 @@ class ValidationOnlyTuner:
         )
 
     def freeze(self, trials: Sequence[TuningTrial]) -> FrozenSelection:
-        """Write all trials and atomically freeze the best validation-only candidate.
+        """Save all trials and atomically freeze the validation winner.
 
         Failed trials remain in history but cannot win. Selection uses strictly greater
         validation AUC, so ties retain the first candidate and never consult test data.
@@ -307,7 +306,7 @@ class ValidationOnlyTuner:
             raise ContractError("persisted frozen selection differs from selection provenance")
 
     def record_final_test_result(self, selection: FrozenSelection, result: RunResult) -> Path:
-        """Persist test metrics separately so they cannot feed the selection artifact."""
+        """Save test metrics separately from the validation selection."""
 
         self._require_selection(selection)
         if not isinstance(result, RunResult) or result.status != "completed":
@@ -335,6 +334,68 @@ class ValidationOnlyTuner:
         return path
 
 
+def _validate_trial_identity(trainer, tuner: ValidationOnlyTuner) -> None:
+    """Reject a trial before fitting if its seed or dataset differs from the study."""
+    if (trainer.train_config["seed"],) != tuner.seeds:
+        raise ContractError("executable search requires its declared single tuning seed")
+    fingerprints = [config.get("fingerprint") for config in trainer.data_config.values()]
+    if fingerprints != [tuner.data_fingerprint]:
+        raise ContractError("trial data fingerprint differs from the tuning study")
+
+
+def _evaluate_frozen_selection(
+    tuner: ValidationOnlyTuner,
+    selection: FrozenSelection,
+    trainer_factory,
+    best_state,
+    best_epoch: int,
+    final_evaluator,
+) -> RunResult:
+    """Restore the selected weights and evaluate without fitting another model."""
+    import torch
+
+    final_trainer = trainer_factory(_plain(selection.config["candidate"]))
+    try:
+        runtime_fields = {"checkpoint_dir", "log_dir", "output_root", "cuda"}
+        frozen_training = {
+            name: value
+            for name, value in selection.config["training"].items()
+            if name not in runtime_fields
+        }
+        final_training = {
+            name: value
+            for name, value in final_trainer.train_config.items()
+            if name not in runtime_fields
+        }
+        if (
+            _plain(final_trainer.model_config) != _plain(selection.config["model"])
+            or _plain(final_trainer.data_config) != _plain(selection.config["data"])
+            or _plain(final_training) != _plain(frozen_training)
+        ):
+            raise ContractError("final configuration differs from frozen selection")
+        if best_state is None:
+            raise ContractError("no selected model weights")
+        final_trainer.model.load_state_dict(best_state)
+        final_trainer.run_context.update_metadata(
+            {
+                "stage": "final_test",
+                "selection_path": str(selection.path),
+                "selected_run_id": selection.run_id,
+            }
+        )
+        with torch.no_grad():
+            if final_evaluator is None:
+                result = final_trainer.evaluate_final(best_epoch)
+            else:
+                result = final_evaluator(final_trainer, best_epoch)
+        tuner.record_final_test_result(selection, result)
+        final_trainer.run_context.finalize("completed", summary=dict(result.metrics))
+        return result
+    except BaseException as error:
+        final_trainer.run_context.finalize("failed", error=repr(error))
+        raise
+
+
 def run_validation_search(
     tuner,
     candidates,
@@ -347,17 +408,15 @@ def run_validation_search(
     max_gpu_hours=50,
     max_hours=None,
 ):
-    """Execute candidates without test access, freeze a winner, then test its weights once.
+    """Fit candidates, select on validation, then test the frozen winner once.
 
-    ``trainer_factory(candidate)`` constructs the normal Trainer. Only the best model
-    state is retained on CPU; the final Trainer loads it without retraining. A study
-    lock and immutable selection prevent accidental reruns under the same identity.
-    An optional ``final_evaluator(trainer, best_epoch)`` can compare predefined
-    test populations after selection and restoration.
+    ``trainer_factory(candidate)`` builds each Trainer. Keep the best weights on CPU
+    and restore them for testing without retraining; a study lock prevents reruns.
+    ``final_evaluator(trainer, best_epoch)`` optionally evaluates predefined test subsets.
     """
     import fcntl
     import gc
-    import torch
+
     from .search_protocol import BudgetedLoader, TuningBudget, TuningBudgetExceeded
 
     tuner.study_dir.mkdir(parents=True, exist_ok=True)
@@ -389,13 +448,7 @@ def run_validation_search(
             try:
                 trainer = trainer_factory(candidate)
                 budget.on_gpu = trainer.engine.device.type == "cuda"
-                if tuple([trainer.train_config["seed"]]) != tuner.seeds:
-                    raise ContractError(
-                        "executable search requires its declared single tuning seed"
-                    )
-                fingerprints = [v.get("fingerprint") for v in trainer.data_config.values()]
-                if fingerprints != [tuner.data_fingerprint]:
-                    raise ContractError("trial data fingerprint differs from the tuning study")
+                _validate_trial_identity(trainer, tuner)
                 resolved.update(
                     model=_plain(trainer.model_config),
                     training=_plain(trainer.train_config),
@@ -451,14 +504,13 @@ def run_validation_search(
                 metadata={**result.metadata, **timing},
             )
             trials.append(TuningTrial(str(index), resolved, result))
-            tuner.search_metadata.update(
-                budget=budget.to_dict(),
-                stop_reason="invalid_trial"
-                if fatal_error
-                else budget.stop_reason
-                if interrupted
-                else "running",
-            )
+            if fatal_error:
+                stop_reason = "invalid_trial"
+            elif interrupted:
+                stop_reason = budget.stop_reason
+            else:
+                stop_reason = "running"
+            tuner.search_metadata.update(budget=budget.to_dict(), stop_reason=stop_reason)
             tuner.record_trials(trials)
             if fatal_error is not None:
                 raise fatal_error
@@ -467,41 +519,9 @@ def run_validation_search(
         if tuner.search_metadata["stop_reason"] == "running":
             tuner.search_metadata["stop_reason"] = budget.stop_reason
         selection = tuner.freeze(trials)
-        final = trainer_factory(_plain(selection.config["candidate"]))
-        try:
-            runtime = {"checkpoint_dir", "log_dir", "output_root", "cuda"}
-            frozen_train = {
-                k: v for k, v in selection.config["training"].items() if k not in runtime
-            }
-            final_train = {k: v for k, v in final.train_config.items() if k not in runtime}
-            if (
-                _plain(final.model_config) != _plain(selection.config["model"])
-                or _plain(final.data_config) != _plain(selection.config["data"])
-                or _plain(final_train) != _plain(frozen_train)
-            ):
-                raise ContractError("final configuration differs from frozen selection")
-            if best_state is None:
-                raise ContractError("no selected model weights")
-            final.model.load_state_dict(best_state)
-            final.run_context.update_metadata(
-                {
-                    "stage": "final_test",
-                    "selection_path": str(selection.path),
-                    "selected_run_id": selection.run_id,
-                }
-            )
-            with torch.no_grad():
-                result = (
-                    final.evaluate_final(best_epoch)
-                    if final_evaluator is None
-                    else final_evaluator(final, best_epoch)
-                )
-            tuner.record_final_test_result(selection, result)
-            final.run_context.finalize("completed", summary=dict(result.metrics))
-            return result
-        except BaseException as error:
-            final.run_context.finalize("failed", error=repr(error))
-            raise
+        return _evaluate_frozen_selection(
+            tuner, selection, trainer_factory, best_state, best_epoch, final_evaluator
+        )
 
 
 __all__ = [

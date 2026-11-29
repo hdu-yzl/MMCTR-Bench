@@ -1,5 +1,4 @@
-# Generated TikTok data
+# Processed TikTok
 
-`canonical-v1/` contains official-split, causal-prefix CTR samples and a shared modality feature
-store generated from `data/raw/tiktok/`. Arrays remain ignored; `manifest.json` records the source
-identity, negative-sampling protocol, counts, dimensions, and canonical fingerprint.
+`canonical-v1/` contains CTR samples from the official splits, source-order history prefixes and a shared item feature store.
+Its manifest records source hashes, negative sampling, dimensions and counts; see [preprocessing](../../../docs/data.md#tiktok-canonical-v1).

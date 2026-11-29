@@ -1,20 +1,28 @@
-from pathlib import Path
-from typing import Mapping, Optional, Sequence, Tuple
+"""Build a training run from dataset/model settings and manage its lifecycle."""
 
-from mmctr.utils import helper
-from mmctr.utils.run_context import create_run_context
+import argparse
+from pathlib import Path
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+
+import torch
+
 from mmctr.config import (
+    MODEL_TRAINING_KEYS,
     ConfigValidationError,
     load_local_paths,
-    resolve_training_config,
     load_model_config,
     load_yaml_mapping,
     resolve_dataset_config,
-    MODEL_TRAINING_KEYS,
+    resolve_training_config,
 )
-from mmctr.data import ensure_canonical_loader, get_data_loader
 from mmctr.core import RunResult
-from mmctr.models.common.registry import create_model, create_model_from_artifacts, model_spec
+from mmctr.data import ensure_canonical_loader, get_data_loader
+from mmctr.models.common.registry import (
+    create_model,
+    create_model_from_artifacts,
+    model_spec,
+    resolve_model_config,
+)
 from mmctr.training import (
     AlternatingPhase,
     CheckpointManager,
@@ -22,12 +30,15 @@ from mmctr.training import (
     build_optimizer,
     build_phased_adam,
 )
-
+from mmctr.utils import helper
+from mmctr.utils.run_context import create_run_context
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
-class Trainer(object):
+class Trainer:
+    """Resolve configuration, assemble the runtime, and record each run's result."""
+
     def __init__(
         self,
         dataset_name: str = "antm2c",
@@ -42,7 +53,7 @@ class Trainer(object):
         training_overrides: Optional[Mapping] = None,
         model_config_dir: Optional[Path] = None,
         validate_model_data: bool = True,
-    ):
+    ) -> None:
         requested_model_name = str(model_name).lower()
         specification = model_spec(requested_model_name)
         self.model_name = specification.name
@@ -71,37 +82,12 @@ class Trainer(object):
             dataset_config["fingerprint"] if validate_model_data else None,
         )
         training_overrides = {**parameters["training"], **(training_overrides or {})}
-        self.model_config = dict(parameters["model"])
-        if self.model_name == "psrq":
-            # A frozen pretrainer retains its own dropout configuration while the
-            # downstream CTR network searches dropout independently.
-            selected = self.model_config.get(self.dataset_name, self.model_config)
-            quantizer_dropout = selected.get("quantizer_dropout", selected.get("dropout", 0.0))
-            self.model_config.setdefault("quantizer_dropout", quantizer_dropout)
-            if self.dataset_name in self.model_config:
-                self.model_config[self.dataset_name] = dict(
-                    selected, quantizer_dropout=quantizer_dropout
-                )
-        if model_overrides:
-            if "model_name" in model_overrides:
-                raise ValueError("model_name cannot be a tuning override")
-            self.model_config.update(model_overrides)
-            if specification.metadata.get("quantization_artifacts") and isinstance(
-                self.model_config.get(self.dataset_name), Mapping
-            ):
-                # Quantized consumers select a complete dataset-scoped mapping.
-                # Root tuning overrides must reach that effective configuration.
-                overrides = dict(model_overrides)
-                scoped = overrides.pop(self.dataset_name, {})
-                self.model_config[self.dataset_name] = {
-                    **self.model_config[self.dataset_name],
-                    **overrides,
-                    **scoped,
-                }
-        self.model_config["model_name"] = self.model_name
-        from mmctr.models.common.registry import resolve_model_config
-
-        self.model_config = resolve_model_config(self.model_config, dataset_config)
+        model_parameters = self._apply_model_overrides(
+            parameters["model"],
+            model_overrides,
+            uses_quantization=bool(specification.metadata.get("quantization_artifacts")),
+        )
+        self.model_config = resolve_model_config(model_parameters, dataset_config)
         self.data_config = {self.dataset_name: dataset_config}
         if set(training_overrides) - MODEL_TRAINING_KEYS:
             raise ValueError("unsupported training tuning override")
@@ -170,38 +156,10 @@ class Trainer(object):
                     self.data_config[self.dataset_name],
                 )
             device = helper.get_device(self.train_config["cuda"])
-            alternating_phases: Tuple[AlternatingPhase, ...] = ()
-            if specification.metadata.get("alternating_optimization") == "gmmf_gan":
-                optimizer = build_phased_adam(
-                    self.model.optimization_parameter_groups(),
-                    {
-                        "main": self.train_config["lr"],
-                        "discriminator": self.model.discriminator_learning_rate,
-                        "generator": self.model.generator_learning_rate,
-                    },
-                    self.train_config["l2"]
-                    if training_overrides and "l2" in training_overrides
-                    else self.model.weight_decay,
-                )
-                alternating_phases = (
-                    AlternatingPhase(
-                        "discriminator",
-                        self.model.adversarial_start_epoch,
-                        self.model.discriminator_loss,
-                    ),
-                    AlternatingPhase(
-                        "generator",
-                        self.model.adversarial_start_epoch,
-                        self.model.generator_loss,
-                    ),
-                )
-            else:
-                optimizer = build_optimizer(
-                    self.model,
-                    self.train_config["optim"],
-                    self.train_config["lr"],
-                    self.train_config["l2"],
-                )
+            optimizer, alternating_phases = self._create_optimizer(
+                use_gan_phases=specification.metadata.get("alternating_optimization") == "gmmf_gan",
+                use_training_weight_decay="l2" in training_overrides,
+            )
             self.engine = TrainingEngine(
                 self.model,
                 optimizer,
@@ -226,8 +184,84 @@ class Trainer(object):
             self.run_context.finalize("failed", error=repr(error))
             raise
 
+    def _apply_model_overrides(
+        self,
+        parameters: Mapping,
+        overrides: Optional[Mapping],
+        *,
+        uses_quantization: bool,
+    ) -> Dict[str, Any]:
+        """Merge run overrides while preserving the frozen quantizer's settings."""
+        model_config = dict(parameters)
+        if self.model_name == "psrq":
+            # Save this before CTR tuning overrides dropout.
+            dataset_parameters = model_config.get(self.dataset_name, model_config)
+            quantizer_dropout = dataset_parameters.get(
+                "quantizer_dropout", dataset_parameters.get("dropout", 0.0)
+            )
+            model_config.setdefault("quantizer_dropout", quantizer_dropout)
+            if self.dataset_name in model_config:
+                model_config[self.dataset_name] = dict(
+                    dataset_parameters, quantizer_dropout=quantizer_dropout
+                )
+
+        if overrides:
+            if "model_name" in overrides:
+                raise ValueError("model_name cannot be a tuning override")
+            model_config.update(overrides)
+            if uses_quantization and isinstance(model_config.get(self.dataset_name), Mapping):
+                # Quantized models read the dataset mapping, so apply overrides there too.
+                shared_overrides = dict(overrides)
+                dataset_overrides = shared_overrides.pop(self.dataset_name, {})
+                model_config[self.dataset_name] = {
+                    **model_config[self.dataset_name],
+                    **shared_overrides,
+                    **dataset_overrides,
+                }
+        model_config["model_name"] = self.model_name
+        return model_config
+
+    def _create_optimizer(
+        self, *, use_gan_phases: bool, use_training_weight_decay: bool
+    ) -> Tuple[torch.optim.Optimizer, Tuple[AlternatingPhase, ...]]:
+        if not use_gan_phases:
+            optimizer = build_optimizer(
+                self.model,
+                self.train_config["optim"],
+                self.train_config["lr"],
+                self.train_config["l2"],
+            )
+            return optimizer, ()
+
+        weight_decay = (
+            self.train_config["l2"] if use_training_weight_decay else self.model.weight_decay
+        )
+        optimizer = build_phased_adam(
+            self.model.optimization_parameter_groups(),
+            {
+                "main": self.train_config["lr"],
+                "discriminator": self.model.discriminator_learning_rate,
+                "generator": self.model.generator_learning_rate,
+            },
+            weight_decay,
+        )
+        # GMMF updates these phases after the main CTR step, in this order.
+        phases = (
+            AlternatingPhase(
+                "discriminator",
+                self.model.adversarial_start_epoch,
+                self.model.discriminator_loss,
+            ),
+            AlternatingPhase(
+                "generator",
+                self.model.adversarial_start_epoch,
+                self.model.generator_loss,
+            ),
+        )
+        return optimizer, phases
+
     def evaluate_final(self, epoch: int) -> RunResult:
-        """Evaluate selected weights once; callers must freeze HPO selection first."""
+        """Evaluate test once, after the caller has frozen model selection."""
         if getattr(self, "_test_evaluated", False):
             raise RuntimeError("final test has already been evaluated for this run")
         self._test_evaluated = True
@@ -243,11 +277,7 @@ class Trainer(object):
         )
 
     def run(self, evaluate_test: bool = True) -> RunResult:
-        """Fit on train/validation, restore the best checkpoint, then evaluate test once.
-
-        Test metrics are produced only after validation-based model selection has
-        completed. Any failure finalizes the run as failed before it is re-raised.
-        """
+        """Fit on train, select on validation, and optionally evaluate test once."""
 
         try:
             fit_result = self.engine.fit(
@@ -282,9 +312,7 @@ class Trainer(object):
             raise
 
 
-def build_parser():
-    import argparse
-
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="MMCTR canonical training entry point")
     parser.add_argument("--dataset_name", default="antm2c")
     parser.add_argument("--model_name", default="dnn")

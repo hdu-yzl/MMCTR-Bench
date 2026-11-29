@@ -20,20 +20,20 @@ def test_shared_search_replays_for_models_and_records_its_fixed_space(tmp_path):
     pytest.importorskip("optuna")
     candidates, protocol = load_tuning_search()
     fixed = tmp_path / "fixed.yaml"
-    fixed.write_text("model: {similarity_source: legacy_projected}\n")
-    projected, projected_protocol = load_tuning_search(fixed)
+    fixed.write_text("model: {similarity_source: frozen_features}\n")
+    fixed_candidates, fixed_protocol = load_tuning_search(fixed)
     assert len(candidates) == 50
     assert protocol["seed"] == 2025
     assert protocol["mode"] == "shared_random"
     assert protocol["space"] == {key: list(value) for key, value in SHARED_SEARCH_SPACE.items()}
-    for original, variant in zip(candidates, projected):
+    for original, variant in zip(candidates, fixed_candidates):
         assert original["training"] == variant["training"]
         assert original["model"]["dropout"] == variant["model"]["dropout"]
-        assert variant["model"]["similarity_source"] == "legacy_projected"
+        assert variant["model"]["similarity_source"] == "frozen_features"
         for key, choices in SHARED_SEARCH_SPACE.items():
             section, name = key.split(".")
             assert original[section][name] in choices
-    assert projected_protocol["fixed_model_overrides"] == {"similarity_source": "legacy_projected"}
+    assert fixed_protocol["fixed_model_overrides"] == {"similarity_source": "frozen_features"}
     fixed.write_text("model: {dropout: 0.9}\n")
     with pytest.raises(ValueError, match="searched dropout"):
         load_tuning_search(fixed)

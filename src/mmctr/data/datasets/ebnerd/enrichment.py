@@ -223,7 +223,7 @@ def context_vector(row, first, last):
 
 
 def enrich_ebnerd(source_dir, raw_dir, output_dir):
-    """Publish v3 atomically, keeping every v2 array byte-identical."""
+    """Add article, history and context attributes while preserving interaction arrays."""
     source, raw, output = map(lambda p: Path(p).resolve(), (source_dir, raw_dir, output_dir))
     if source == output or source in output.parents or output in source.parents:
         raise ContractError("enrichment source/output must be separate")

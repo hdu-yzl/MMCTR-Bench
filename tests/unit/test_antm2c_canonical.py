@@ -8,9 +8,9 @@ import numpy as np
 import tensorflow as tf
 
 from mmctr.core import ContractError
-from mmctr.data.datasets.antm2c.tfrecord_layout import LegacyAntM2CLayout
+from mmctr.data.datasets.antm2c.tfrecord_layout import AntM2CTFRecordLayout
 from mmctr.data.datasets.antm2c.canonical import (
-    convert_legacy_to_canonical,
+    convert_tfrecords,
     verify_canonical_dataset,
 )
 from mmctr.data.registry import create_data_loader
@@ -44,7 +44,7 @@ class AntM2CCanonicalTests(unittest.TestCase):
         return example.SerializeToString()
 
     def test_conversion_resumes_and_publishes_a_sharded_canonical_loader(self):
-        layout = LegacyAntM2CLayout(
+        layout = AntM2CTFRecordLayout(
             text_dimension=2,
             image_dimension=2,
             sequence_length=2,
@@ -95,7 +95,7 @@ class AntM2CCanonicalTests(unittest.TestCase):
                     )
 
             output = root / "canonical-v1"
-            paused = convert_legacy_to_canonical(
+            paused = convert_tfrecords(
                 source,
                 output,
                 shard_size=2,
@@ -107,7 +107,7 @@ class AntM2CCanonicalTests(unittest.TestCase):
             self.assertFalse(output.exists())
             self.assertTrue(output.with_name("canonical-v1.incomplete").is_dir())
 
-            completed = convert_legacy_to_canonical(
+            completed = convert_tfrecords(
                 source,
                 output,
                 shard_size=2,

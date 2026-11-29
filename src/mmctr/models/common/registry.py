@@ -232,7 +232,9 @@ def resolve_model_config(model_config, data_config):
 def create_model(name: str, *args: Any, **kwargs: Any):
     data_config = kwargs.get("data_config", args[1] if len(args) > 1 else {})
     if data_config.get("structured_feature_dim"):
-        raise ValueError("dense residual v3 protocol is retired; use bucketed-ID canonical-v4")
+        raise ValueError(
+            "models require categorical and bucketed ID fields, not structured_feature_dim"
+        )
     if len(args) >= 2:
         args = (resolve_model_config(args[0], data_config), *args[1:])
     elif "model_config" in kwargs:

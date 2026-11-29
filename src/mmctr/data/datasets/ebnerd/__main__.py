@@ -1,8 +1,9 @@
-"""Run EB-NeRD preprocessing using the project's existing Python environment."""
+"""Prepare and validate EB-NeRD data."""
 
 import argparse
 import json
 from pathlib import Path
+from typing import Optional, Sequence
 
 import yaml
 
@@ -20,7 +21,7 @@ def prepare_all(
     test_fraction: float = 0.1,
     sampling_seed: int = 2025,
 ) -> DatasetManifest:
-    """Build canonical-v4 through the existing resumable preprocessing stages."""
+    """Prepare impressions, sample test groups, enrich attributes and encode ID fields."""
     from .enrichment import enrich_ebnerd
     from .id_features import prepare_id_features
 
@@ -34,7 +35,7 @@ def prepare_all(
     return validate_ebnerd(output_dir)
 
 
-def main(argv=None) -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/ebnerd"))
     parser.add_argument("--output-dir", type=Path)
@@ -51,6 +52,11 @@ def main(argv=None) -> int:
     mode.add_argument("--ids-from", type=Path)
     parser.add_argument("--test-fraction", type=float, default=0.1)
     parser.add_argument("--sampling-seed", type=int, default=2025)
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = _build_parser()
     args = parser.parse_args(argv)
     if not 0 < args.test_fraction <= 1:
         parser.error("--test-fraction must be in (0, 1]")
@@ -62,12 +68,12 @@ def main(argv=None) -> int:
         )
     if args.prepare:
         manifest = prepare_all(
-            args.raw_dir,
-            args.output_dir,
-            args.work_dir,
-            args.sequence_length,
-            args.test_fraction,
-            args.sampling_seed,
+            raw_dir=args.raw_dir,
+            output_dir=args.output_dir,
+            work_dir=args.work_dir,
+            sequence_length=args.sequence_length,
+            test_fraction=args.test_fraction,
+            sampling_seed=args.sampling_seed,
         )
     elif args.verify_only:
         manifest = validate_ebnerd(args.output_dir)

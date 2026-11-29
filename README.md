@@ -1,87 +1,86 @@
 # MMCTR-Bench
 
-[![Linux CI](https://github.com/hdu-yzl/MMCTR-Bench/actions/workflows/linux-ci.yml/badge.svg)](https://github.com/hdu-yzl/MMCTR-Bench/actions/workflows/linux-ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/python-3.8-blue.svg)](pyproject.toml)
+Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**.
 
-MMCTR-Bench compares click-through-rate models that use IDs, interaction histories, text,
-images, and audio. It provides a common training and evaluation workflow for AntM2C, MicroLens,
-TikTok, and EB-NeRD. The benchmark covers five ID-only baselines and 16 multimodal models across
-TMIE, CSAQ, GFFI, and RDRR, plus two reference variants in the software.
+Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
+Xiuqiang He, Zhong Ming.
 
-This project was refactored with the assistance of AI.
+**Please cite our paper if you use this code. Thanks!** See [CITATION.cff](CITATION.cff).
 
-- [Datasets](docs/data.md): sources, splits, and preparation.
-- [Methods](docs/models.md): what each model does and its reference.
-- [Experiments](docs/benchmark-protocol.md): tuning and evaluation.
+## Requirements
 
-## Installation
-
-Use Linux, Python 3.8, and a PyTorch build compatible with your device. Activate an existing
-project environment if one is available. For a fresh setup:
+Linux, Python 3.8 and PyTorch 1.13; dependencies are listed in [pyproject.toml](pyproject.toml).
+Run the following from the repository root in the existing `bm` environment; for a fresh setup, see [environment setup](CONTRIBUTING.md#environment).
 
 ```bash
-conda env create -n bm -f environment.yml
 conda activate bm
 export MMCTR_PYTHON="$(command -v python)"
-"$MMCTR_PYTHON" -m pip install --editable '.[training,data]'
-"$MMCTR_PYTHON" -m mmctr.cli --help
+export PIP_CACHE_DIR="$PWD/.cache/pip" TMPDIR="$PWD/.tmp"
+mkdir -p "$PIP_CACHE_DIR" "$TMPDIR"
+"$MMCTR_PYTHON" -m pip install -e '.[training,data,optuna]'
 ```
 
-Install `.[multimodal]` if you need to extract AntM2C embeddings from local encoder checkpoints.
+## Data Preprocessing
 
-## Prepare the data
-
-Follow the [dataset guide](docs/data.md) and [source file layouts](data/README.md).
-The default input directories are `data/raw/antm2c`, `data/raw/microlens`,
-`data/raw/tiktok`, and `data/raw/ebnerd`. For data stored elsewhere, copy
-[the local paths template](configs/local/paths.example.yaml) to ignored
-`configs/local/paths.yaml`, set absolute paths, and run with `--use-local-data`.
-
-## One-click training
-
-Run from the repository root. Add `--dry-run` to preview model commands and prerequisites.
+Download [AntM2C](https://www.atecup.cn/OfficalDataSet), [MicroLens](https://github.com/westlake-repl/MicroLens), [TikTok](https://github.com/HKUDS/MMSSL), and [EB-NeRD](https://recsys.eb.dk/dataset/) into `data/raw/<dataset>/` using the [required file layouts](data/README.md).
+See [data preparation](docs/data.md) for all four datasets; for example, prepare EB-NeRD with:
 
 ```bash
-scripts/train_model.sh --dataset tiktok --model dmf --gpu 0
-scripts/train_all_models.sh --dataset tiktok --gpus 0,1
+"$MMCTR_PYTHON" -m mmctr.data.datasets.ebnerd --prepare \
+  --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd/canonical-v4 \
+  --config-output .tmp/ebnerd-catalog.yaml
 ```
 
-The batch script includes all 23 registered models, including QARM and PSRQ. Before CTR
-training, it checks their quantizer artifacts and automatically pretrains missing or
-incompatible ones using the dataset's configuration. Valid artifacts are reused; QARM
-only refits the affected modalities. RQ runs on CPU and PSRQ pretraining uses the first
-GPU in `--gpus`. Pretraining must finish successfully before the CTR workers start.
-Use `--models dmf,qarm,psrq` to select a subset.
+## Usage
 
-Dataset settings come from `configs/datasets/`; model/training parameters are stored in
-`configs/models/<dataset>/<model>.yaml`. RQ defaults live in `rq.yaml`; PSRQ optimization
-settings live in `psrq.yaml` under `pretraining`. Quantizer artifacts are shared under
-`outputs/quantization/artifacts/`, independently of the CTR `--output-root`.
-
-Each invocation trains one dataset with one run per model (seed 2025 by default), saving
-isolated results under `outputs/training/`. The tables below are reference results;
-individual runs may vary. See the [experiment guide](docs/benchmark-protocol.md).
-The former dedicated main-table launcher has been removed; use `train_all_models.sh`.
-For explicit quantizer refitting, `scripts/pretrain_quantizers.sh` remains available.
-
-Select models and a per-dataset/model budget with the tuning script:
+Train one model or all 23 models on a dataset; batch training prepares missing QARM/PSRQ quantizers automatically.
+Parameters are in `configs/models/<dataset>/<model>.yaml`, and results are saved under `outputs/training/`.
 
 ```bash
-scripts/tune.sh --datasets tiktok --models dmf,simcen --max-trials 20 --max-gpu-hours 4 --cuda 0
+bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0
+bash scripts/train_all_models.sh --dataset tiktok --gpus 0,1
 ```
 
-Successful searches write the validation winner directly to
-`configs/models/<dataset>/<model>.yaml`. Single-model and batch training
-read those same files. Use `--datasets all`, `--models paper`, or `--dry-run` as needed.
-See the [model parameter guide](configs/models/README.md) for budgets and configuration.
+## Tuning
+
+Set the search budget per dataset/model pair; successful tuning writes the validation-selected parameters back to the model YAML.
+Use `--no-write-back` to keep the current parameters or `--dry-run` to preview commands; see [search settings](docs/benchmark-protocol.md#tuning).
+
+```bash
+bash scripts/tune.sh --datasets tiktok --models dmf,simcen \
+  --max-trials 20 --max-gpu-hours 4 --cuda 0
+```
+
+## Analysis
+
+Run alignment, fusion, cold-start (AntM2C/EB-NeRD), or missing-modality experiments for one model at a time.
+Add `--dry-run` to preview settings; results are saved under `outputs/analysis/`, with options described in the [analysis guide](src/mmctr/analysis/README.md).
+
+```bash
+"$MMCTR_PYTHON" -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine
+"$MMCTR_PYTHON" -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf
+"$MMCTR_PYTHON" -m mmctr.analysis.cold_start.run --dataset antm2c --model psrq
+"$MMCTR_PYTHON" -m mmctr.analysis.robustness.run --dataset antm2c --model simcen --probability 0.3
+```
+
+## Models
+
+The benchmark includes five ID-only baselines, 16 multimodal methods and two DNN variants; see [model descriptions and references](docs/models.md).
+Use the listed names with `--model`, or `--models dmf,qarm,psrq` to train a subset.
+
+```bash
+"$MMCTR_PYTHON" -m mmctr.cli list-models
+"$MMCTR_PYTHON" -m mmctr.cli list-datasets
+```
 
 <!-- MAIN_TABLE_SNAPSHOT_START -->
 ## Reference results
 
-The following tables provide **reference results after dataset restructuring**. They cover four datasets, 21 models and five seeds (2025–2029), totaling 420 runs. Values are arithmetic mean ± sample standard deviation (`ddof=1`), recomputed from all per-seed job results. AUC ↑; LogLoss ↓.
+Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029 (`ddof=1`, 420 runs).
+See the [evaluation protocol](docs/benchmark-protocol.md); individual runs may vary with the seed and environment.
 
-AntM2C / MicroLens / TikTok use canonical-v1; EB-NeRD uses canonical-v4 (history length 5, ID width 16, 10% of local-test impressions). See the [benchmark protocol](docs/benchmark-protocol.md) for dataset and evaluation details.
+<details>
+<summary>Results on AntM2C, MicroLens, TikTok and EB-NeRD</summary>
 
 ### AntM2C
 
@@ -187,20 +186,19 @@ AntM2C / MicroLens / TikTok use canonical-v1; EB-NeRD uses canonical-v4 (history
 | qarm | 0.770242 ± 0.000760 | 0.258044 ± 0.001552 |
 | simcen | 0.759884 ± 0.001956 | 0.260031 ± 0.001611 |
 
-These tables are reference results from a completed run set. Use `scripts/train_all_models.sh`
-to train the current model configurations; results may vary with the seed and runtime environment.
+</details>
 <!-- MAIN_TABLE_SNAPSHOT_END -->
 
-## Diagnostic experiments
+## Diagnostic Experiments
 
-Pending organization; diagnostic experiments are not available in this release.
+Diagnostic experiments are being organized and are not included in the current release.
 
-## Citation and contributions
+## Contact
 
-Use [CITATION.cff](CITATION.cff) to cite MMCTR-Bench. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for development and validation.
+If you have any issues or ideas, feel free to contact us (kailianghao12@gmail.com)
+
 
 ## License
 
-Repository code and documentation use the [Apache-2.0 license](LICENSE).
-Third-party datasets and checkpoints are not covered by this software license or redistributed here.
+Code and documentation use [Apache-2.0](LICENSE); datasets and checkpoints retain their providers' terms.
+AI tools assisted with code development.

@@ -16,7 +16,6 @@ from .callbacks import EarlyStopping
 from .checkpointing import CheckpointManager
 from .optimizers import PhasedAdam
 
-
 MetricWriter = Callable[[Mapping[str, object]], None]
 
 
@@ -127,23 +126,7 @@ class TrainingEngine:
             if self.gradient_clip_norm is not None:
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.gradient_clip_norm)
             self.optimizer.step()
-            batch_loss = loss.detach()
-            for phase in self.alternating_phases:
-                if epoch < phase.start_epoch:
-                    continue
-                self.optimizer.zero_grad()
-                phase_loss = phase.objective(device_batch)
-                if not isinstance(phase_loss, torch.Tensor) or phase_loss.ndim != 0:
-                    raise ContractError(
-                        "alternating phase {!r} must return a scalar Tensor".format(phase.name)
-                    )
-                if not torch.isfinite(phase_loss):
-                    raise ContractError(
-                        "alternating phase {!r} returned a non-finite loss".format(phase.name)
-                    )
-                phase_loss.backward()
-                self.optimizer.step_phase(phase.name)
-                batch_loss = batch_loss + phase_loss.detach()
+            batch_loss = self._step_alternating_phases(device_batch, epoch, loss.detach())
             samples = device_batch.batch_size
             total_loss += float(batch_loss.item()) * samples
             total_samples += samples
@@ -160,6 +143,28 @@ class TrainingEngine:
         )
         self._record(result)
         return result
+
+    def _step_alternating_phases(
+        self, device_batch: Batch, epoch: int, batch_loss: torch.Tensor
+    ) -> torch.Tensor:
+        """Run enabled auxiliary optimizer phases after the main CTR update."""
+        for phase in self.alternating_phases:
+            if epoch < phase.start_epoch:
+                continue
+            self.optimizer.zero_grad()
+            phase_loss = phase.objective(device_batch)
+            if not isinstance(phase_loss, torch.Tensor) or phase_loss.ndim != 0:
+                raise ContractError(
+                    "alternating phase {!r} must return a scalar Tensor".format(phase.name)
+                )
+            if not torch.isfinite(phase_loss):
+                raise ContractError(
+                    "alternating phase {!r} returned a non-finite loss".format(phase.name)
+                )
+            phase_loss.backward()
+            self.optimizer.step_phase(phase.name)
+            batch_loss = batch_loss + phase_loss.detach()
+        return batch_loss
 
     def evaluate(self, loader: DataLoaderProtocol, split: str, epoch: int) -> EpochResult:
         if split == "train":

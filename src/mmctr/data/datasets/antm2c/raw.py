@@ -53,7 +53,7 @@ class RawReplay:
 
 
 def split_for_timestamp(timestamp: datetime) -> str:
-    """Apply the tracked legacy midnight cutoffs without silent date coercion."""
+    """Split events at the fixed midnight cutoffs without coercing invalid dates."""
 
     if timestamp <= TRAIN_CUTOFF:
         return "train"

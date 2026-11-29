@@ -1,4 +1,4 @@
-"""Dependency-light command-line interface for MMCTR-Bench."""
+"""MMCTR commands; training dependencies load only when needed."""
 
 import argparse
 import json
@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from mmctr import __version__
-
 
 THREAD_ENVIRONMENT_KEYS = (
     "OMP_NUM_THREADS",
@@ -27,8 +26,8 @@ def _configure_threads(num_threads: int) -> None:
         os.environ[key] = value
 
 
-def _run_train(arguments) -> int:
-    """Configure process-wide threads before importing the heavy training runtime."""
+def _run_train(arguments: argparse.Namespace) -> int:
+    """Set thread limits before importing the training libraries."""
 
     _configure_threads(arguments.num_threads)
     from mmctr.training.entrypoint import Trainer
@@ -51,7 +50,7 @@ def _run_train(arguments) -> int:
     return 0
 
 
-def _validate_config(arguments) -> int:
+def _validate_config(arguments: argparse.Namespace) -> int:
     from mmctr.config import load_training_config
 
     config = load_training_config(arguments.config, project_root=arguments.project_root)
@@ -59,18 +58,17 @@ def _validate_config(arguments) -> int:
     return 0
 
 
-def _run_tune(arguments) -> int:
+def _run_tune(arguments: argparse.Namespace) -> int:
     _configure_threads(arguments.num_threads)
+    from mmctr.config import load_model_config
+    from mmctr.experiments.search_protocol import TuningBudget
     from mmctr.experiments.tuning import (
         ValidationOnlyTuner,
         load_tuning_search,
         run_validation_search,
     )
-    from mmctr.training.entrypoint import PROJECT_ROOT, Trainer
-
-    from mmctr.config import load_model_config
     from mmctr.models.common.registry import model_spec
-    from mmctr.experiments.search_protocol import TuningBudget
+    from mmctr.training.entrypoint import PROJECT_ROOT, Trainer
 
     arguments.model_name = model_spec(arguments.model_name.lower()).name
     arguments.dataset_name = arguments.dataset_name.lower()
@@ -79,15 +77,16 @@ def _run_tune(arguments) -> int:
         max_gpu_hours=arguments.max_gpu_hours,
         max_hours=arguments.max_hours,
     )
-    directory = arguments.model_config_dir or PROJECT_ROOT / "configs/models"
-    # Snapshot the current parameters. Retuning keeps unsampled settings and can
-    # establish a new selection for a changed dataset.
-    base = load_model_config(directory, arguments.dataset_name, arguments.model_name)
+    model_config_dir = arguments.model_config_dir or PROJECT_ROOT / "configs/models"
+    # Keep current values for parameters outside the search space.
+    base_parameters = load_model_config(
+        model_config_dir, arguments.dataset_name, arguments.model_name
+    )
     candidates, protocol = load_tuning_search(
         arguments.candidates, arguments.model_name, max_trials=arguments.max_trials
     )
 
-    def factory(candidate):
+    def create_trial_trainer(candidate):
         return Trainer(
             dataset_name=arguments.dataset_name,
             model_name=arguments.model_name,
@@ -96,13 +95,13 @@ def _run_tune(arguments) -> int:
             seed=arguments.seed,
             output_root=arguments.output_root,
             save_checkpoints=False,
-            model_overrides={**base["model"], **candidate.get("model", {})},
-            training_overrides={**base["training"], **candidate.get("training", {})},
-            model_config_dir=directory,
+            model_overrides={**base_parameters["model"], **candidate.get("model", {})},
+            training_overrides={**base_parameters["training"], **candidate.get("training", {})},
+            model_config_dir=model_config_dir,
             validate_model_data=False,
         )
 
-    # Resolve provenance without fitting or reading the test split.
+    # Read the data fingerprint without opening the test split.
     from mmctr.config import load_dataset_catalog
 
     catalog = load_dataset_catalog(
@@ -110,18 +109,18 @@ def _run_tune(arguments) -> int:
         arguments.dataset_name,
         PROJECT_ROOT,
     )
-    data = catalog[arguments.dataset_name]
+    dataset_config = catalog[arguments.dataset_name]
     tuner = ValidationOnlyTuner(
         Path(arguments.output_root),
         arguments.study_id,
         "{}-{}".format(arguments.dataset_name, arguments.model_name),
-        data["fingerprint"],
+        dataset_config["fingerprint"],
         [arguments.seed],
     )
     result = run_validation_search(
         tuner,
         candidates,
-        factory,
+        create_trial_trainer,
         search_protocol=protocol,
         device_type="cpu" if arguments.cuda == -1 else "cuda",
         max_trials=arguments.max_trials,
@@ -133,32 +132,91 @@ def _run_tune(arguments) -> int:
 
         saved = write_model_config(
             tuner.study_dir / "frozen_selection.json",
-            directory,
+            model_config_dir,
         )
         print("Updated model parameters in {}".format(saved), file=sys.stderr)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
 
-def _list_models(_arguments) -> int:
+def _list_models(_arguments: argparse.Namespace) -> int:
     from mmctr.models import available_models
 
     print("\n".join(available_models()))
     return 0
 
 
-def _list_datasets(_arguments) -> int:
+def _list_datasets(_arguments: argparse.Namespace) -> int:
     from mmctr.data import available_datasets
 
     print("\n".join(available_datasets()))
     return 0
 
 
-def _list_quantizers(_arguments) -> int:
+def _list_quantizers(_arguments: argparse.Namespace) -> int:
     from mmctr.quantization import available_quantizers
 
     print("\n".join(available_quantizers()))
     return 0
+
+
+def _add_train_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--dataset-name", default="antm2c")
+    parser.add_argument(
+        "--dataset-config", default=None, help="Explicit dataset catalog YAML for this run"
+    )
+    parser.add_argument("--model-name", default="dnn")
+    parser.add_argument("--use-local-data", action="store_true")
+    parser.add_argument("--cuda", type=int, default=None)
+    parser.add_argument("--output-root", default=None)
+    parser.add_argument("--seed", type=int, default=None)
+    parser.add_argument(
+        "--model-config-dir", type=Path, help="parameter root (default: configs/models)"
+    )
+    parser.add_argument(
+        "--validation-only",
+        action="store_true",
+        help="fit/select on validation without evaluating test",
+    )
+    parser.add_argument(
+        "--no-checkpoints",
+        action="store_true",
+        help="keep validation-selected weights in memory; write no pt files",
+    )
+    parser.add_argument("--num-threads", type=int, default=8)
+    parser.set_defaults(handler=_run_train)
+
+
+def _add_tune_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--dataset-name", required=True)
+    parser.add_argument("--model-name", required=True)
+    parser.add_argument("--dataset-config", default=None)
+    parser.add_argument(
+        "--candidates",
+        type=Path,
+        help="optional fixed model overrides YAML, or exploratory explicit candidates",
+    )
+    parser.add_argument("--study-id", required=True)
+    parser.add_argument("--output-root", default="outputs/tuning")
+    parser.add_argument("--seed", type=int, default=2025)
+    parser.add_argument("--cuda", type=int, default=None)
+    parser.add_argument("--num-threads", type=int, default=8)
+    parser.add_argument(
+        "--model-config-dir",
+        type=Path,
+        help="parameter root for reading and write-back (default: configs/models)",
+    )
+    parser.add_argument(
+        "--no-write-back", action="store_true", help="keep search results without updating defaults"
+    )
+    parser.add_argument(
+        "--max-trials", type=int, default=50, help="attempt limit, including failures"
+    )
+    parser.add_argument(
+        "--max-gpu-hours", type=float, default=50, help="allocated GPU trial-hour limit"
+    )
+    parser.add_argument("--max-hours", type=float, help="trial-hour limit on either CPU or GPU")
+    parser.set_defaults(handler=_run_tune)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -167,63 +225,12 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     train = subparsers.add_parser("train", help="run an isolated training task")
-    train.add_argument("--dataset-name", default="antm2c")
-    train.add_argument(
-        "--dataset-config", default=None, help="Explicit dataset catalog YAML for this run"
-    )
-    train.add_argument("--model-name", default="dnn")
-    train.add_argument("--use-local-data", action="store_true")
-    train.add_argument("--cuda", type=int, default=None)
-    train.add_argument("--output-root", default=None)
-    train.add_argument("--seed", type=int, default=None)
-    train.add_argument(
-        "--model-config-dir", type=Path, help="parameter root (default: configs/models)"
-    )
-    train.add_argument(
-        "--validation-only",
-        action="store_true",
-        help="fit/select on validation without evaluating test",
-    )
-    train.add_argument(
-        "--no-checkpoints",
-        action="store_true",
-        help="keep validation-selected weights in memory; write no pt files",
-    )
-    train.add_argument("--num-threads", type=int, default=8)
-    train.set_defaults(handler=_run_train)
+    _add_train_arguments(train)
 
     tune = subparsers.add_parser(
         "tune", help="budgeted Optuna search with direct model-parameter write-back"
     )
-    tune.add_argument("--dataset-name", required=True)
-    tune.add_argument("--model-name", required=True)
-    tune.add_argument("--dataset-config", default=None)
-    tune.add_argument(
-        "--candidates",
-        type=Path,
-        help="optional fixed model overrides YAML, or exploratory explicit candidates",
-    )
-    tune.add_argument("--study-id", required=True)
-    tune.add_argument("--output-root", default="outputs/tuning")
-    tune.add_argument("--seed", type=int, default=2025)
-    tune.add_argument("--cuda", type=int, default=None)
-    tune.add_argument("--num-threads", type=int, default=8)
-    tune.add_argument(
-        "--model-config-dir",
-        type=Path,
-        help="parameter root for reading and write-back (default: configs/models)",
-    )
-    tune.add_argument(
-        "--no-write-back", action="store_true", help="keep search results without updating defaults"
-    )
-    tune.add_argument(
-        "--max-trials", type=int, default=50, help="attempt limit, including failures"
-    )
-    tune.add_argument(
-        "--max-gpu-hours", type=float, default=50, help="allocated GPU trial-hour limit"
-    )
-    tune.add_argument("--max-hours", type=float, help="trial-hour limit on either CPU or GPU")
-    tune.set_defaults(handler=_run_tune)
+    _add_tune_arguments(tune)
 
     validate = subparsers.add_parser(
         "validate-config", help="validate and resolve a training YAML file"

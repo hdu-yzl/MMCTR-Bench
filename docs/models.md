@@ -1,7 +1,7 @@
-# Methods
+# Models
 
-MMCTR-Bench evaluates five ID-only baselines and 16 multimodal methods. Two additional DNN
-variants are available for comparison. Use the table names as `--model` values in the launchers.
+The paper compares five ID-only baselines and 16 multimodal methods; two additional DNN variants are available in the code.
+Use the registry names below with `--model`.
 
 ## ID-only baselines (5)
 
@@ -35,7 +35,7 @@ variants are available for comparison. Use the table names as `--model` values i
 
 | Registry name | Method in this benchmark | Reference |
 |---|---|---|
-| `naml` | A benchmark adaptation with masked view-level attention followed by history-level attention. Projected frozen content features and an ID view replace the original news view encoders. | Chuhan Wu et al., [*Neural News Recommendation with Attentive Multi-View Learning*](https://doi.org/10.24963/ijcai.2019/536), 2019. |
+| `naml` | Attends over item views, then history items, using projected frozen content features and IDs. | Chuhan Wu et al., [*Neural News Recommendation with Attentive Multi-View Learning*](https://doi.org/10.24963/ijcai.2019/536), 2019. |
 | `mb` | Learns modality weights and uses an auxiliary objective to balance modalities. | Yu Shang et al., *Enhancing Adversarial Robustness of Multi-Modal Recommendation via Modality Balancing*, 2023. |
 | `lmf` | Uses low-rank tensor fusion on target and history modalities. | Zhun Liu et al., *Efficient Low-Rank Multimodal Fusion with Modality-Specific Factors*, 2018. |
 | `simcen` | Uses segmented feature experts and a contrastive objective across two views. | Honghao Li et al., *SimCEN: Simple Contrast-Enhanced Network for CTR Prediction*, 2024. |
@@ -58,47 +58,29 @@ These two software baselines are outside the paper's 21-model evaluation set.
 | `dnn_mm` | An MLP reference that combines ID and multimodal target and pooled-history features. | — |
 | `dnn_mm_seq` | A multimodal DNN reference with separate user, target, and history branches. | — |
 
-## Normalization and NAML adaptation
+## Implementation Notes
 
-DIN-style pooling (used by DIN, MAKE, EM3, Diff-MSIN, and MARN) computes Dice
-statistics per hidden channel over valid history tokens during training. It stores
-exponential moving averages of the population mean and variance (momentum 0.1) and
-uses these fixed buffers during evaluation. Padded positions never enter the Dice
-network; an all-padding batch leaves the buffers unchanged. A single valid token
-uses zero population variance and remains finite.
+Models use the same `Batch` input and return `ModelOutput` with logits of shape `[B]`.
+The adaptations below are part of this benchmark's implementation.
 
-NAML uses shared additive view-level attention for targets and history items, then
-learned attention over valid history items. View weights are normalized over present
-views only; missing content and padded items receive zero weight. Presence comes from
-raw input vectors before projection. The ID view is present for every target and
-valid history item. `target_view_weights` and `history_view_weights` in model output
-representations follow the configured `use_mm_features` order.
+| Component | Behavior |
+|---|---|
+| DIN-style Dice | DIN, MAKE, EM3, Diff-MSIN and MARN compute per-channel statistics over valid history tokens. Evaluation uses running population mean/variance with momentum 0.1; padding is excluded, an all-padding batch leaves buffers unchanged, and one valid token has zero variance. |
+| NAML | Frozen content projections and an ID view replace the original title/abstract/category encoders; the user context branch is retained. Shared view attention feeds history attention, with weights normalized over present views only. |
+| NAML masks | Presence comes from raw vectors before projection. Target IDs and valid history IDs are present; missing views and padding receive zero weight. Output view weights follow `use_mm_features` order, and the pipeline preset uses the same attention. |
+| DMF / PSRQ | The prediction head includes the projected candidate ID, preserving candidate distinction for empty/single-item histories or colliding quantized codes. |
 
-This NAML implementation adapts the original news model to the common CTR protocol:
-projected frozen text/image/audio features and item IDs replace its raw
-title/abstract/category encoders, and the user context branch remains in place.
-English comments in `naml.py` mark this adaptation explicitly. The executable NAML
-pipeline preset uses the same view-attention fusion and history attention.
+## Quantizers
 
-## Quantizer requirements
+QARM requires RQ artifacts and PSRQ requires joint PSRQ artifacts for the same dataset.
+Batch training prepares missing artifacts automatically; for single-model training, prepare them first:
 
-QARM requires pretrained RQ artifacts; PSRQ requires pretrained PSRQ artifacts. Train them
-for the same dataset used by the CTR run. See the [training commands](../README.md#one-click-training).
+```bash
+"$MMCTR_PYTHON" -m mmctr.quantization.ensure --dataset-name tiktok --cuda 0
+bash scripts/train_model.sh --dataset tiktok --model qarm --gpu 0
+```
 
-## Candidate identity in DMF and PSRQ
+## Adding a Model
 
-DMF and PSRQ pass the projected candidate item ID directly to their prediction heads
-(`target_id_to_head: true` by default). This preserves candidate discrimination when
-history is empty, normalized attention has only one valid token, or PSRQ joint codes
-collide. Their original attention, similarity and quantization branches remain in place.
-This is an explicit benchmark adaptation. Set `target_id_to_head: false` to reproduce
-the former head; enabling it changes head dimensions and requires retraining old
-checkpoints.
-
-## Adding a model
-
-Implement `forward_batch(batch: Batch) -> ModelOutput` on `BaseSeqModel` and register the
-model. Return `ModelOutput(logits, auxiliary_losses={"name": scalar_loss})`; logits have
-shape `[B]` and each auxiliary loss has a stable name. Plain `torch.nn.Module` extensions
-must follow the same output contract. Training and evaluation reject raw tensors and the
-old `pred` / `au_loss` dictionaries. `ModelOutput.from_legacy` and `as_legacy` are removed.
+Implement `forward_batch(batch: Batch) -> ModelOutput` on `BaseSeqModel`, then register the model in [registry.py](../src/mmctr/models/common/registry.py).
+Return `[B]` logits and named scalar auxiliary losses; plain `torch.nn.Module` extensions must return the same `ModelOutput` contract.

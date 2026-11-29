@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
+from mmctr.core import ContractError
 from mmctr.models.mm_models.dmf import DMF
 from mmctr.models.mm_models.psrq import MCCA
 from tests.unit.test_canonical_quantization import configs, initialized_psrq, make_batch
@@ -33,12 +34,18 @@ def test_candidate_identity_receives_gradient_without_distinct_content(name, emp
 
 
 @pytest.mark.parametrize("name", ["dmf", "psrq"])
-def test_legacy_head_can_reproduce_candidate_invariance(name):
-    torch.manual_seed(71)
+def test_prediction_head_requires_candidate_identity(name):
     config, data = configs()
     config["target_id_to_head"] = False
-    model = DMF(config, data) if name == "dmf" else MCCA(config, data, initialized_psrq())
-    model.eval()
-    batch = make_batch(batch_size=1, all_padding=True)
-    changed = replace(batch, item_features={**batch.item_features, "id": torch.tensor([[21]])})
-    assert torch.equal(model(batch).logits, model(changed).logits)
+    with pytest.raises(ContractError, match="target_id_to_head=True"):
+        if name == "dmf":
+            DMF(config, data)
+        else:
+            MCCA(config, data, initialized_psrq())
+
+
+def test_dmf_requires_frozen_feature_similarity():
+    config, data = configs()
+    config["similarity_source"] = "projected_features"
+    with pytest.raises(ContractError, match="similarity_source must be frozen_features"):
+        DMF(config, data)

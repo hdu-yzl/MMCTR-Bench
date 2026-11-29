@@ -393,68 +393,6 @@ class ModelPipelinePresetTests(unittest.TestCase):
         self.assertTrue(torch.allclose(expected_history, actual_history, atol=1e-7, rtol=0.0))
         self.assertTrue(torch.allclose(expected_user, actual_user, atol=1e-7, rtol=0.0))
 
-    def test_dmf_preset_matches_modality_centers_before_private_dta_head(self):
-        model_config = {
-            "latent_dim": 4,
-            "projection_dim": 4,
-            "mlp_dims": [8],
-            "dropout": 0.0,
-            "batch_norm": False,
-            "modal_fusion_method": "cat",
-            "tier_num": 4,
-            "attention_dim": 6,
-            "num_buckets": 5,
-            "alpha": 0.25,
-        }
-        data_config = {
-            "id_feature_num": 32,
-            "use_mm_features": ["id", "text", "image"],
-            "mm_seq_dims": {"text": 3, "image": 2},
-            "user_features": ["id"],
-            "user_features_dim": {},
-        }
-        model_config["similarity_source"] = "legacy_projected"
-        model = create_model("dmf", model_config, data_config)
-        pipelines = default_pipeline_preset("dmf", model_config, data_config).build()
-        for name in model.non_id_features:
-            pipelines["target"].projector[name].load_state_dict(model.projectors[name].state_dict())
-        pipelines["target"].fusion.load_state_dict(model.modal_fusion.state_dict())
-        pipelines["user"].projector.load_state_dict(model.user_projectors.state_dict())
-        batch = make_batch()
-        (
-            target_values,
-            target_presence,
-            history_values,
-            history_presence,
-            user_values,
-            user_presence,
-        ) = sequence_raw_values(model, batch)
-        target_values = {name: target_values[name] for name in model.non_id_features}
-        target_presence = {name: target_presence[name] for name in model.non_id_features}
-        history_values = {name: history_values[name] for name in model.non_id_features}
-        history_presence = {name: history_presence[name] for name in model.non_id_features}
-
-        projected_target = model.project_target(batch)
-        projected_history = model.project_history(batch)
-        expected_target = model.modal_fusion(
-            {name: projected_target[name] for name in model.non_id_features}
-        ).fused
-        expected_history = model.modal_fusion(
-            {name: projected_history[name] for name in model.non_id_features}
-        ).fused
-        expected_user = model.project_user(batch)
-        actual_target = pipelines["target"](target_values, presence=target_presence).representation
-        actual_history = pipelines["history"](
-            history_values,
-            presence=history_presence,
-            sequence_mask=batch.history_mask,
-        ).representation
-        actual_user = pipelines["user"](user_values, presence=user_presence).representation
-
-        self.assertTrue(torch.allclose(expected_target, actual_target, atol=1e-7, rtol=0.0))
-        self.assertTrue(torch.allclose(expected_history, actual_history, atol=1e-7, rtol=0.0))
-        self.assertTrue(torch.allclose(expected_user, actual_user, atol=1e-7, rtol=0.0))
-
     def test_dnn_mm_seq_preset_keeps_shared_item_projection_and_user_branch(self):
         model_config = {
             "latent_dim": 4,

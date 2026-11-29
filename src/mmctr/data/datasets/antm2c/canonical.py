@@ -16,8 +16,8 @@ from mmctr.core import Batch, ContractError
 from mmctr.data.datasets.arrays import load_manifest, save_manifest, sha256_file
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
-from .array_store import LEGACY_USER_TEXT_CONTEXT
-from .tfrecord_layout import LegacyAntM2CLayout, discover_legacy_records
+from .array_store import USER_TEXT_CONTEXT_FIELDS
+from .tfrecord_layout import AntM2CTFRecordLayout, discover_tfrecords
 
 
 CANONICAL_SCHEMA_VERSION = 1
@@ -55,7 +55,7 @@ def _source_identity(
 ) -> Tuple[str, Mapping[str, Any]]:
     item_files = {name: source_dir / name for name in ("text_feature.npy", "image_feature.npy")}
     if any(not path.is_file() for path in item_files.values()):
-        raise ContractError("legacy AntM2C item feature stores are missing")
+        raise ContractError("AntM2C item feature stores are missing")
     payload: Dict[str, Any] = {
         "record_files": {
             "{}:{}".format(split, path.name): {
@@ -74,7 +74,7 @@ def _source_identity(
 def _new_state(
     source_fingerprint: str,
     source_identity: Mapping[str, Any],
-    layout: LegacyAntM2CLayout,
+    layout: AntM2CTFRecordLayout,
     shard_size: int,
     read_batch_size: int,
 ) -> Dict[str, Any]:
@@ -95,7 +95,7 @@ def _new_state(
 def _validate_resume_state(
     state: Mapping[str, Any],
     source_fingerprint: str,
-    layout: LegacyAntM2CLayout,
+    layout: AntM2CTFRecordLayout,
     shard_size: int,
     read_batch_size: int,
 ) -> None:
@@ -137,7 +137,7 @@ def _copy_item_store(source_dir: Path, stage: Path) -> None:
         os.replace(str(temporary), str(target))
 
 
-def _feature_description(layout: LegacyAntM2CLayout) -> Mapping[str, Any]:
+def _feature_description(layout: AntM2CTFRecordLayout) -> Mapping[str, Any]:
     import tensorflow as tf
 
     return {
@@ -154,12 +154,12 @@ def _item_rows(values: np.ndarray, row_count: int, minimum_item_id: int) -> np.n
     ids = np.asarray(values, dtype=np.int64)
     rows = np.where(ids == 0, 0, ids - int(minimum_item_id) + 1)
     if bool((rows < 0).any()) or bool((rows >= row_count).any()):
-        raise ContractError("legacy AntM2C record references an item outside the feature store")
+        raise ContractError("AntM2C record references an item outside the feature store")
     return rows
 
 
 def _parse_records(
-    raw_records: Sequence[bytes], layout: LegacyAntM2CLayout
+    raw_records: Sequence[bytes], layout: AntM2CTFRecordLayout
 ) -> Mapping[str, np.ndarray]:
     import tensorflow as tf
 
@@ -235,7 +235,7 @@ def _process_source_file(
     state: Dict[str, Any],
     text_store: np.ndarray,
     image_store: np.ndarray,
-    layout: LegacyAntM2CLayout,
+    layout: AntM2CTFRecordLayout,
     shard_size: int,
     read_batch_size: int,
     state_path: Path,
@@ -455,15 +455,15 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
     return manifest
 
 
-def convert_legacy_to_canonical(
+def convert_tfrecords(
     source_dir: Path,
     output_dir: Path,
     shard_size: int = 8_192,
     read_batch_size: int = 256,
-    layout: LegacyAntM2CLayout = LegacyAntM2CLayout(),
+    layout: AntM2CTFRecordLayout = AntM2CTFRecordLayout(),
     max_source_files: Optional[int] = None,
 ) -> CanonicalConversionStatus:
-    """Convert the authoritative legacy split files with shard-level restartability."""
+    """Convert split TFRecords into named arrays with resumable shard writes."""
 
     for name, value in (("shard_size", shard_size), ("read_batch_size", read_batch_size)):
         if isinstance(value, bool) or int(value) <= 0:
@@ -474,7 +474,7 @@ def convert_legacy_to_canonical(
         raise ContractError("max_source_files must be a positive integer")
     source_dir = Path(source_dir)
     output_dir = Path(output_dir)
-    records = discover_legacy_records(source_dir)
+    records = discover_tfrecords(source_dir)
     source_fingerprint, source_identity = _source_identity(source_dir, records)
     if output_dir.exists():
         manifest = load_manifest(output_dir / "manifest.json")
@@ -505,9 +505,9 @@ def convert_legacy_to_canonical(
     text_store = np.load(stage / "items" / "features" / "text.npy", mmap_mode="r")
     image_store = np.load(stage / "items" / "features" / "image.npy", mmap_mode="r")
     if text_store.shape != (image_store.shape[0], layout.text_dimension):
-        raise ContractError("legacy AntM2C text store has an invalid shape")
+        raise ContractError("AntM2C text store has an invalid shape")
     if image_store.ndim != 2 or image_store.shape[1] != layout.image_dimension:
-        raise ContractError("legacy AntM2C image store has an invalid shape")
+        raise ContractError("AntM2C image store has an invalid shape")
 
     processed = 0
     for split in ("train", "val", "test"):
@@ -678,7 +678,7 @@ class AntM2CCanonicalLoader:
                     arrays["domain"][start:stop], torch.float32
                 )
                 context_features["text"] = torch.cat(
-                    [context_features[name] for name in LEGACY_USER_TEXT_CONTEXT], dim=-1
+                    [context_features[name] for name in USER_TEXT_CONTEXT_FIELDS], dim=-1
                 )
                 item_features: Dict[str, torch.Tensor] = {
                     "id": self._tensor(item_ids[:, None], torch.long)
@@ -717,14 +717,14 @@ class AntM2CCanonicalLoader:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Convert legacy AntM2C TFRecords to canonical-v1")
+    parser = argparse.ArgumentParser(description="Convert AntM2C TFRecords to canonical-v1")
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--shard-size", type=int, default=8_192)
     parser.add_argument("--read-batch-size", type=int, default=256)
     parser.add_argument("--max-source-files", type=int)
     args = parser.parse_args(argv)
-    result = convert_legacy_to_canonical(
+    result = convert_tfrecords(
         args.source_dir,
         args.output_dir,
         shard_size=args.shard_size,
@@ -756,7 +756,7 @@ __all__ = [
     "CANONICAL_STORAGE_FORMAT",
     "AntM2CCanonicalLoader",
     "CanonicalConversionStatus",
-    "convert_legacy_to_canonical",
+    "convert_tfrecords",
     "main",
     "verify_canonical_dataset",
 ]

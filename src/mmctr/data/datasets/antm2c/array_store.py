@@ -16,7 +16,7 @@ from .item_store import ItemFeatureStore, ItemIndex
 
 
 ARRAY_STORE_SCHEMA_VERSION = 1
-LEGACY_USER_TEXT_CONTEXT = (
+USER_TEXT_CONTEXT_FIELDS = (
     "service_text",
     "query_text",
     "bill_text",
@@ -297,10 +297,10 @@ class AntM2CArrayLoader:
                 for name, values in table.context_features.items()
             }
             if "text" not in context_features and all(
-                name in context_features for name in LEGACY_USER_TEXT_CONTEXT
+                name in context_features for name in USER_TEXT_CONTEXT_FIELDS
             ):
                 context_features["text"] = torch.cat(
-                    [context_features[name] for name in LEGACY_USER_TEXT_CONTEXT], dim=-1
+                    [context_features[name] for name in USER_TEXT_CONTEXT_FIELDS], dim=-1
                 )
             yield Batch(
                 user_features={
@@ -332,7 +332,7 @@ __all__ = [
     "ARRAY_STORE_SCHEMA_VERSION",
     "AntM2CArrayLoader",
     "InteractionTable",
-    "LEGACY_USER_TEXT_CONTEXT",
+    "USER_TEXT_CONTEXT_FIELDS",
     "load_array_store",
     "write_array_store",
 ]

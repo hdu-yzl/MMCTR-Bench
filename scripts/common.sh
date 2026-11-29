@@ -1,4 +1,4 @@
-# Shared setup for executable launchers. Source this file; do not execute it.
+# Source this file for shared launcher setup.
 project_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 dataset="antm2c"
 gpu="0"
@@ -11,7 +11,7 @@ common_options="--dataset --python --num-threads --use-local-data --dry-run -h -
 
 die() { printf 'error: %s\n' "$*" >&2; exit 2; }
 
-# Parse options shared by launchers; callers handle their own model/GPU-list options.
+# Each launcher parses its model and GPU-list options separately.
 common_option() {
   [[ " $common_options " == *" $1 "* ]] || die "unknown option: $1"
   consumed=1

@@ -5,11 +5,11 @@ from typing import Mapping
 import torch
 
 from mmctr.core import Batch, ModelOutput
+from mmctr.models.common.components import apply_sequence_mask
+from mmctr.models.common.layers import DinAttention, MultiLayerPerceptron
 from mmctr.models.common.multimodal import _build_fusion
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 from mmctr.models.common.similarity import SimilarityTiers
-from mmctr.models.common.layers import DinAttention, MultiLayerPerceptron
-from mmctr.models.common.components import apply_sequence_mask
 
 
 class MAKE(_SequenceMultimodalModel):
@@ -58,7 +58,9 @@ class MAKE(_SequenceMultimodalModel):
         pooled = self.attention(history, batch.history_mask, target)
         tiers = self.similarity_tiers(similarities, batch.history_mask)
         user = self.project_user(batch)
-        logits = self.out_put(self.dnn(torch.cat([user, pooled, target, tiers], dim=-1)))
+        predictor_inputs = torch.cat([user, pooled, target, tiers], dim=-1)
+        hidden = self.dnn(predictor_inputs)
+        logits = self.out_put(hidden)
         return ModelOutput(
             logits,
             representations={"similarities": similarities, "similarity_tiers": tiers},

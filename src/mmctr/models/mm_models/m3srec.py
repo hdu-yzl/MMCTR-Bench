@@ -5,9 +5,9 @@ from typing import Mapping, Sequence
 import torch
 
 from mmctr.core import Batch, ContractError, ModelOutput
+from mmctr.models.common.layers import MultiLayerPerceptron
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 from mmctr.models.common.sequence_utils import last_valid_token
-from mmctr.models.common.layers import MultiLayerPerceptron
 
 
 class _FeedForwardExpert(torch.nn.Module):
@@ -63,6 +63,7 @@ class _SelfAttentionBlock(torch.nn.Module):
         safe_mask = padding_mask
         all_padding = padding_mask.all(dim=1)
         if all_padding.any():
+            # Attention over a fully masked row produces NaNs; zero its output below.
             safe_mask = padding_mask.clone()
             safe_mask[all_padding] = False
         attended, _ = self.attention(
@@ -86,8 +87,11 @@ class _VectorAttentionFusion(torch.nn.Module):
         self.dropout = torch.nn.Dropout(dropout)
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:
-        weights = torch.softmax(self.score(torch.tanh(self.projection(values))).squeeze(-1), dim=-1)
-        return self.dropout(torch.sum(weights.unsqueeze(-1) * values, dim=1))
+        projected = torch.tanh(self.projection(values))
+        scores = self.score(projected).squeeze(-1)
+        weights = torch.softmax(scores, dim=-1)
+        fused = torch.sum(weights.unsqueeze(-1) * values, dim=1)
+        return self.dropout(fused)
 
 
 class M3SRec(_SequenceMultimodalModel):

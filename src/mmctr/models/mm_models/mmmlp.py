@@ -5,10 +5,10 @@ from typing import Mapping
 import torch
 
 from mmctr.core import Batch, ContractError, ModelOutput
+from mmctr.models.common.components import apply_sequence_mask
+from mmctr.models.common.layers import MultiLayerPerceptron
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 from mmctr.models.common.sequence_utils import last_valid_token
-from mmctr.models.common.layers import MultiLayerPerceptron
-from mmctr.models.common.components import apply_sequence_mask
 
 
 class _MixerBlock(torch.nn.Module):
@@ -75,17 +75,6 @@ class _MixerModule(torch.nn.Module):
         for layer in self.layers:
             values = layer(values, mask)
         return apply_sequence_mask(self.final_norm(values), mask)
-
-
-def _last_valid_token(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-    positions = torch.arange(mask.shape[1], device=mask.device).unsqueeze(0)
-    positions = positions.expand(mask.shape[0], -1).masked_fill(~mask, -1)
-    indices = positions.max(dim=1).values
-    gathered = values.gather(
-        1,
-        indices.clamp_min(0).view(-1, 1, 1).expand(-1, 1, values.shape[-1]),
-    ).squeeze(1)
-    return gathered.masked_fill(indices.eq(-1).unsqueeze(-1), 0.0)
 
 
 class MMMLP(_SequenceMultimodalModel):
@@ -183,19 +172,12 @@ class MMMLP(_SequenceMultimodalModel):
             torch.cat([target[name] for name in self.feature_names], dim=-1)
         )
         user = self.project_user(batch)
-        logits = self.output(
-            self.dnn(
-                torch.cat(
-                    [
-                        history_vector,
-                        target_vector,
-                        history_vector * target_vector,
-                        user,
-                    ],
-                    dim=-1,
-                )
-            )
+        predictor_inputs = torch.cat(
+            [history_vector, target_vector, history_vector * target_vector, user],
+            dim=-1,
         )
+        hidden = self.dnn(predictor_inputs)
+        logits = self.output(hidden)
         return ModelOutput(
             logits,
             representations={

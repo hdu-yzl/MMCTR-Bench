@@ -51,7 +51,7 @@ else
   [[ -n "$model_csv" && "$model_csv" != *, ]] || die "--models must contain model names"
   IFS=',' read -r -a models <<< "$model_csv"
 fi
-# Validate the entire selection once, before starting any training worker.
+# Check models and prepare quantizers before any CTR worker starts.
 prepare_command=("$python_bin" -m mmctr.quantization.ensure --dataset-name "$dataset"
   --models "$(IFS=','; echo "${models[*]}")" --cuda "${gpus[0]}" --num-threads "$num_threads")
 [[ "$use_local_data" != 1 ]] || prepare_command+=(--use-local-data)

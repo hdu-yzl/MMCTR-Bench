@@ -14,7 +14,6 @@ from mmctr.config import load_model_config, load_yaml_mapping, runtime_defaults
 from mmctr.data import available_datasets
 from mmctr.models import available_models
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -29,6 +28,27 @@ def artifact_problem(model: str, config: Mapping, data: Mapping, root: Path) -> 
     except (QuantizationArtifactError, ContractError, BadZipFile, EOFError) as error:
         return str(error)
     return None
+
+
+def _missing_rq_modalities(config: Mapping, data: Mapping, root: Path) -> List[str]:
+    """Check each QARM modality separately so valid codebooks can be reused."""
+    missing_modalities: List[str] = []
+    for modality in data["use_mm_features"]:
+        if modality == "id":
+            continue
+        problem = artifact_problem("qarm", config, dict(data, use_mm_features=[modality]), root)
+        if problem:
+            print("RQ/{} needs pretraining: {}".format(modality, problem), flush=True)
+            missing_modalities.append(modality)
+    return missing_modalities
+
+
+def _validate_rq_settings(dataset: str, config: Mapping) -> None:
+    """Reject codebook settings that would not match the consuming QARM model."""
+    rq_config = load_model_config(PROJECT_ROOT / "configs/models", dataset, "rq")["model"]
+    for key, default in (("n_levels", 3), ("codebook_size", 1024)):
+        if int(config.get(key, default)) != int(rq_config.get(key, default)):
+            raise ValueError("QARM and RQ {} must match in configs/models/{}".format(key, dataset))
 
 
 def ensure_quantizers(
@@ -64,30 +84,14 @@ def ensure_quantizers(
     def prepare() -> None:
         for model in required:
             config = parameters[model]
-            missing: List[str] = []
             if model == "qarm":
-                for modality in data["use_mm_features"]:
-                    if modality == "id":
-                        continue
-                    problem = artifact_problem(
-                        model, config, dict(data, use_mm_features=[modality]), root
-                    )
-                    if problem:
-                        print("RQ/{} needs pretraining: {}".format(modality, problem), flush=True)
-                        missing.append(modality)
-                if not missing:
+                missing_modalities = _missing_rq_modalities(config, data, root)
+                if not missing_modalities:
                     print("QARM quantizers ready; reusing existing artifacts.", flush=True)
                     continue
-                rq_config = load_model_config(PROJECT_ROOT / "configs/models", dataset, "rq")[
-                    "model"
-                ]
-                for key, default in (("n_levels", 3), ("codebook_size", 1024)):
-                    if int(config.get(key, default)) != int(rq_config.get(key, default)):
-                        raise ValueError(
-                            "QARM and RQ {} must match in configs/models/{}".format(key, dataset)
-                        )
+                _validate_rq_settings(dataset, config)
                 module = "mmctr.quantization.rq_entrypoint"
-                options = ["--modalities", *missing]
+                options = ["--modalities", *missing_modalities]
             else:
                 problem = artifact_problem(model, config, data, root)
                 if problem is None:
@@ -141,7 +145,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ):
         os.environ[name] = str(args.num_threads)
     ensure_quantizers(
-        args.dataset_name, args.models.split(","), args.cuda, args.use_local_data, args.dry_run
+        dataset=args.dataset_name,
+        models=args.models.split(","),
+        cuda=args.cuda,
+        use_local_data=args.use_local_data,
+        dry_run=args.dry_run,
     )
 
 

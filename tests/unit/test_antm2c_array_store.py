@@ -58,7 +58,7 @@ class AntM2CArrayStoreTests(unittest.TestCase):
             self.assertEqual([11, 12], batch.item_features["id"].squeeze(1).tolist())
             self.assertEqual([[0, 0], [11, 0]], batch.history_features["id"].tolist())
 
-    def test_named_context_composes_legacy_user_view_for_canonical_model(self):
+    def test_named_context_composes_user_text_features(self):
         index = build_item_index(["item-a", "item-b"])
         item_store, _ = build_feature_store(
             index,

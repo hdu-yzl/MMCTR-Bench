@@ -14,7 +14,6 @@ import yaml
 from .loading import load_yaml_mapping
 from .schema import ConfigValidationError
 
-
 MODEL_TRAINING_KEYS = frozenset(
     {"lr", "l2", "batch_size", "optim", "max_epochs", "early_stop_patience"}
 )
@@ -64,59 +63,8 @@ def load_model_config(
     return payload
 
 
-def write_model_config(selection_path: Path, directory: Path) -> Path:
-    """Atomically publish a frozen validation winner, never test metrics or runtime paths.
-
-    Each pair has its own file, so independent searches do not overwrite each other's
-    parameters. A later successful search for the same pair replaces that pair's defaults.
-    """
-
-    selection_path = Path(selection_path).resolve()
-    raw = selection_path.read_bytes()
-    selection = json.loads(raw)
-    if selection.get("selection_split") != "val" or selection.get("objective") != "val_auc":
-        raise ConfigValidationError(["write-back requires a validation-AUC selection"])
-    frozen = selection["frozen_config"]
-    if len(frozen["data"]) != 1:
-        raise ConfigValidationError(["write-back requires exactly one dataset"])
-    dataset, data = next(iter(frozen["data"].items()))
-    model_config = dict(frozen["model"])
-    model = model_config.pop("model_name")
-    scoped = model_config.get(dataset, model_config)
-    model_config = {
-        k: v for k, v in scoped.items() if k not in ("antm2c", "microlens", "tiktok", "ebnerd")
-    }
-    fingerprint = selection["data_fingerprint"]
-    if not fingerprint or data.get("fingerprint") != fingerprint:
-        raise ConfigValidationError(["selection data fingerprint differs from frozen config"])
-    for key in ("validation_auc", "validation_log_loss"):
-        if not math.isfinite(float(selection[key])):
-            raise ConfigValidationError(["write-back requires finite validation metrics"])
-    training = {key: frozen["training"][key] for key in sorted(MODEL_TRAINING_KEYS)}
-    payload = {
-        "schema_version": 1,
-        "dataset": dataset,
-        "model_name": model,
-        "data_fingerprint": fingerprint,
-        "model": model_config,
-        "training": training,
-        "selection": {
-            "study_id": selection["study_id"],
-            "trial_id": selection["selected_trial_id"],
-            "run_id": selection["selected_run_id"],
-            "seeds": selection["seeds"],
-            "validation_auc": selection["validation_auc"],
-            "validation_log_loss": selection["validation_log_loss"],
-            "search_protocol": selection.get("search_protocol", {}),
-            "source": str(selection_path),
-            "sha256": hashlib.sha256(raw).hexdigest(),
-        },
-    }
-    destination = model_config_path(directory, dataset, model)
-    if destination.exists():
-        previous = load_model_config(directory, dataset, model)
-        if "pretraining" in previous:
-            payload["pretraining"] = previous["pretraining"]
+def _write_model_yaml(destination: Path, payload: Dict[str, Any]) -> None:
+    """Replace the YAML only after the complete file has been flushed to disk."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -136,4 +84,62 @@ def write_model_config(selection_path: Path, directory: Path) -> Path:
     finally:
         if temporary is not None and temporary.exists():
             temporary.unlink()
+
+
+def write_model_config(selection_path: Path, directory: Path) -> Path:
+    """Atomically publish a frozen validation winner, never test metrics or runtime paths.
+
+    Each pair has its own file, so independent searches do not overwrite each other's
+    parameters. A later successful search for the same pair replaces that pair's defaults.
+    """
+
+    selection_path = Path(selection_path).resolve()
+    selection_bytes = selection_path.read_bytes()
+    selection = json.loads(selection_bytes)
+    if selection.get("selection_split") != "val" or selection.get("objective") != "val_auc":
+        raise ConfigValidationError(["write-back requires a validation-AUC selection"])
+    frozen_config = selection["frozen_config"]
+    if len(frozen_config["data"]) != 1:
+        raise ConfigValidationError(["write-back requires exactly one dataset"])
+    dataset, data = next(iter(frozen_config["data"].items()))
+    model_config = dict(frozen_config["model"])
+    model = model_config.pop("model_name")
+    dataset_parameters = model_config.get(dataset, model_config)
+    model_config = {
+        name: value
+        for name, value in dataset_parameters.items()
+        if name not in ("antm2c", "microlens", "tiktok", "ebnerd")
+    }
+    fingerprint = selection["data_fingerprint"]
+    if not fingerprint or data.get("fingerprint") != fingerprint:
+        raise ConfigValidationError(["selection data fingerprint differs from frozen config"])
+    for key in ("validation_auc", "validation_log_loss"):
+        if not math.isfinite(float(selection[key])):
+            raise ConfigValidationError(["write-back requires finite validation metrics"])
+    training = {key: frozen_config["training"][key] for key in sorted(MODEL_TRAINING_KEYS)}
+    payload = {
+        "schema_version": 1,
+        "dataset": dataset,
+        "model_name": model,
+        "data_fingerprint": fingerprint,
+        "model": model_config,
+        "training": training,
+        "selection": {
+            "study_id": selection["study_id"],
+            "trial_id": selection["selected_trial_id"],
+            "run_id": selection["selected_run_id"],
+            "seeds": selection["seeds"],
+            "validation_auc": selection["validation_auc"],
+            "validation_log_loss": selection["validation_log_loss"],
+            "search_protocol": selection.get("search_protocol", {}),
+            "source": str(selection_path),
+            "sha256": hashlib.sha256(selection_bytes).hexdigest(),
+        },
+    }
+    destination = model_config_path(directory, dataset, model)
+    if destination.exists():
+        previous = load_model_config(directory, dataset, model)
+        if "pretraining" in previous:
+            payload["pretraining"] = previous["pretraining"]
+    _write_model_yaml(destination, payload)
     return destination

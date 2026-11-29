@@ -320,61 +320,11 @@ def _qarm_preset(
 def _dmf_preset(
     model_config: Mapping[str, Any], data_config: Mapping[str, Any]
 ) -> ModelPipelinePreset:
-    if model_config.get("similarity_source", "frozen_features") == "frozen_features":
-        return ModelPipelinePreset(
-            "dmf",
-            {},
-            model_specific_reason=(
-                "frozen raw-feature cosine before hard buckets has no learned modal projector"
-            ),
-        )
-    (
-        projection_dim,
-        item_names,
-        item_dimensions,
-        user_names,
-        user_dimensions,
-    ) = _sequence_branch_dimensions(model_config, data_config)
-    modal_names = tuple(name for name in item_names if name != "id")
-    if not modal_names:
-        raise ContractError("DMF pipeline requires at least one non-ID modality")
-    modal_dimensions = {name: item_dimensions[name] for name in modal_names}
-    fusion = _configured_fusion(model_config, "cat")
-    branches = {
-        "target": ModalPipelineConfig(
-            branch="target",
-            topology="feature_fusion",
-            modalities=modal_names,
-            input_dimensions=modal_dimensions,
-            projection_dim=projection_dim,
-            pooling=None,
-            fusion=fusion,
-        ),
-        "history": ModalPipelineConfig(
-            branch="history",
-            topology="sequence_fusion",
-            modalities=modal_names,
-            input_dimensions=modal_dimensions,
-            projection_dim=projection_dim,
-            pooling=None,
-            fusion=fusion,
-        ),
-        "user": ModalPipelineConfig(
-            branch="user",
-            topology="feature_fusion",
-            modalities=user_names,
-            input_dimensions=user_dimensions,
-            projection_dim=projection_dim,
-            pooling=None,
-            fusion=ComponentConfig("concatenate"),
-        ),
-    }
     return ModelPipelinePreset(
         "dmf",
-        branches,
-        shared_modules=(
-            ("history", "target", "projector"),
-            ("target", "history", "fusion"),
+        {},
+        model_specific_reason=(
+            "frozen raw-feature cosine before hard buckets has no learned modal projector"
         ),
     )
 
@@ -549,7 +499,7 @@ def default_pipeline_preset(
     model_config: Mapping[str, Any],
     data_config: Mapping[str, Any],
 ) -> ModelPipelinePreset:
-    """Resolve one model's compatibility preset from validated model/data config."""
+    """Resolve a model's default pipeline from validated model and data settings."""
 
     from .registry import resolve_model_config
 

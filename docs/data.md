@@ -1,59 +1,58 @@
-# Datasets
+# Data Preparation
 
-Obtain data from the providers below and see the [input layout](../data/raw/README.md).
-The benchmark does not redistribute data. Each processed dataset has a manifest with its
-split counts, dimensions, and fingerprint.
+Download inputs from the original providers and follow the [file layouts](../data/README.md).
+Run the commands below from the repository root after [activating the environment](../README.md#requirements).
 
-| Dataset | Canonical directory | Train / validation / test rows |
+| Dataset | Processed directory | Train / validation / test rows |
 |---|---|---:|
 | [AntM2C](#antm2c) | `data/processed/antm2c/canonical-v1/` | 8,536,558 / 721,500 / 1,932,927 |
-| MicroLens | `data/processed/microlens/canonical-v1/` | 2,880,000 / 360,000 / 360,000 |
+| [MicroLens](#microlens) | `data/processed/microlens/canonical-v1/` | 2,880,000 / 360,000 / 360,000 |
 | [TikTok](#tiktok-canonical-v1) | `data/processed/tiktok/canonical-v1/` | 357,246 / 18,306 / 36,780 |
 | [EB-NeRD](#eb-nerd) | `data/processed/ebnerd/canonical-v4/` | 2,325,624 / 260,123 / 292,271 |
 
 ## AntM2C
 
-[ATEC dataset portal](https://www.atecup.cn/OfficalDataSet) · Huan et al., *Exploring
-Multi-Scenario Multi-Modal CTR Prediction with a Large-Scale Dataset*, SIGIR 2024.
-
-Titles and images are shared by item; service, query, bill, entity, and time features are
-per interaction. A history includes only earlier positive events. Train runs through
-2023-08-03 00:00:00, validation through 2023-08-05 00:00:00, and test covers later events.
-
-Set `ANTM2C_TFRECORD_DIR` to the directory with the split TFRecords and the shared
-`text_feature.npy` and `image_feature.npy` item arrays. The output uses about 161 GiB:
+Download from [ATEC](https://www.atecup.cn/OfficalDataSet); see Huan et al., *Exploring Multi-Scenario Multi-Modal CTR Prediction with a Large-Scale Dataset*, SIGIR 2024.
+The command below converts existing split TFRecords and shared `text_feature.npy` / `image_feature.npy` arrays; set `ANTM2C_TFRECORD_DIR` to their directory and allow about 161 GiB for output.
 
 ```bash
 "$MMCTR_PYTHON" -m mmctr.data.datasets.antm2c.canonical \
   --source-dir "$ANTM2C_TFRECORD_DIR" --output-dir data/processed/antm2c/canonical-v1
 ```
 
-See [AntM2C source files](../data/raw/antm2c/README.md) for raw events and encoder inputs.
+Titles and images are stored per item; service, query, bill, entity and time features are stored per interaction, with histories restricted to earlier positive events.
+Train ends at 2023-08-03 00:00:00, validation ends at 2023-08-05 00:00:00, and test covers later events; see [raw inputs and encoders](../data/raw/antm2c/README.md) for raw-event processing.
 
 ## MicroLens
 
-[Official repository](https://github.com/westlake-repl/MicroLens) · Ni et al.,
-*A Content-Driven Micro-Video Recommendation Dataset at Scale*, CIKM 2025.
+Download from [MicroLens](https://github.com/westlake-repl/MicroLens); see Ni et al., *A Content-Driven Micro-Video Recommendation Dataset at Scale*, CIKM 2025.
+The converter reads two Parquet files with upstream BERT/CLIP features, keeps up to five history items and splits interactions 80/10/10 with seed 42.
 
-`prepare_microlens(raw_dir, output_dir)` reads `train.parquet` and
-`item_feature.parquet`. It keeps up to five source history items and creates a deterministic
-80/10/10 interaction split (seed 42). Target and history items share an item store with
-upstream BERT/CLIP embeddings.
+```bash
+"$MMCTR_PYTHON" - <<'PY'
+from pathlib import Path
+from mmctr.data.datasets.microlens.preprocessing import prepare_microlens
+
+prepare_microlens(Path("data/raw/microlens"), Path("data/processed/microlens/canonical-v1"))
+PY
+```
 
 ## TikTok canonical-v1
 
-[HKUDS/MMSSL](https://github.com/HKUDS/MMSSL) · Wei et al.,
-*Multi-Modal Self-Supervised Learning for Recommendation*, WWW 2023.
+Download the splits and text/image/audio features from [HKUDS/MMSSL](https://github.com/HKUDS/MMSSL); see Wei et al., *Multi-Modal Self-Supervised Learning for Recommendation*, WWW 2023.
+The converter retains the supplied splits and adds five deterministic negatives per positive, excluding items observed by that user in any supplied split.
 
-`prepare_tiktok(raw_dir, output_dir)` uses the official train, validation and test JSON
-files and upstream text, image, and audio arrays. Histories follow source list order:
-validation inherits train history, and test inherits train and validation history. The
-source lacks reliable timestamps, so this order does not establish temporal causality.
-Each positive has five deterministic sampled negatives, excluding items observed by the user
-in any supplied split.
+```bash
+"$MMCTR_PYTHON" - <<'PY'
+from pathlib import Path
+from mmctr.data.datasets.tiktok.preprocessing import prepare_tiktok
 
-The processed data contains **412,332 CTR rows**, **9,308 users**, and **6,710 target items**.
-User and item counts below are distinct IDs in the emitted rows.
+prepare_tiktok(Path("data/raw/tiktok"), Path("data/processed/tiktok/canonical-v1"))
+PY
+```
+
+Histories follow source list order: validation inherits train history, and test inherits train and validation history; reliable timestamps are unavailable, so this is not a verified chronological order.
+The emitted data has 412,332 CTR rows, 9,308 distinct users and 6,710 distinct target items.
 
 | Split | CTR rows | Positives | Negatives | Users | Target items |
 |---|---:|---:|---:|---:|---:|
@@ -63,63 +62,51 @@ User and item counts below are distinct IDs in the emitted rows.
 
 ## EB-NeRD
 
-The benchmark uses [EB-NeRD small](https://recsys.eb.dk/dataset/) at
-`data/processed/ebnerd/canonical-v4/`, with five history items, 16-dimensional ID
-embeddings, and article text (768 dimensions) and image (1,024 dimensions) embeddings.
-See [the input layout](../data/raw/ebnerd/README.md) for the seven Parquet files.
-
-The official training impressions are sorted by timestamp and impression ID and split locally
-at the 90% timestamp boundary, keeping timestamp ties together. Local test samples **10% of
-official validation impressions** uniformly without replacement (seed 2025; 24,465 impressions).
-This is a labeled holdout; it does not use the official challenge test.
-
-Every displayed candidate contributes one binary CTR row, labeled by membership in the clicked
-list. All candidates in an impression stay together, with no added negatives. Histories use the
-provider's fixed clicks from before the source split, keep the last five items, and left-pad
-with zeros. Missing embeddings are zero-filled without dropping rows or valid history positions.
-The benchmark reports candidate-level ROC-AUC and LogLoss.
-
-The dataset has **58 ID fields**: user and article IDs plus 19 categorical and 37 bucketed
-article, history, and impression fields. Category vocabularies are fitted on training inputs
-only; unseen categories use field-specific OOV IDs. Numeric fields use fixed bucket edges.
-Missing categories, unknown categories, and padding have distinct IDs.
-
-The loader exposes the additional fields as `Batch.user_features["attribute_ids"]` with shape
-`[B, 56, 16]` (up to 16 token slots per field). Tokens use the shared ID embedding table and are
-mean-pooled within each field, ignoring padding. Pooled models use the existing target ID
-projection; sequence models use the existing user ID projection and retain separate target and
-history article IDs.
+Download [EB-NeRD small](https://recsys.eb.dk/dataset/) and arrange its seven Parquet files as shown in the [input layout](../data/raw/ebnerd/README.md).
+The benchmark uses five history items, 16-dimensional ID embeddings, 768-dimensional text features and 1,024-dimensional image features.
 
 ### Prepare EB-NeRD
 
-Activate the project environment and set `MMCTR_PYTHON` to its absolute interpreter path.
-Prepare and verify the current dataset with one command:
+This command builds and verifies `canonical-v4`; rerunning with the same inputs and settings reuses validated stages.
+Use new work/output directories when changing preprocessing settings, and pass the generated catalog through `--dataset-config` for a custom build.
 
 ```bash
 "$MMCTR_PYTHON" -m mmctr.data.datasets.ebnerd --prepare \
-  --raw-dir data/raw/ebnerd \
-  --output-dir data/processed/ebnerd/canonical-v4 \
+  --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd/canonical-v4 \
   --work-dir .tmp/ebnerd-prepare \
   --sequence-length 5 --test-fraction 0.1 --sampling-seed 2025 \
   --config-output .tmp/ebnerd-prepare/catalog.yaml
 ```
 
-The command reuses the existing impression construction, test sampling, attribute preparation
-and ID encoding stages, then validates the final output. Intermediate files stay under
-`--work-dir`; rerunning with the same inputs and parameters reuses completed stages after
-validation. Use a different work/output directory when changing the preprocessing settings.
+### Splits and Features
 
-For diagnosis, the individual `--sample-test-from`, `--enrich-from`, `--ids-from` and
-`--verify-only` modes remain available. These modes are mutually exclusive with `--prepare`.
+Each displayed candidate becomes a binary CTR row; all candidates from an impression stay together, with no sampled negatives.
+Evaluation uses candidate-level ROC-AUC and LogLoss on a local labeled holdout, not the official challenge test.
 
-Use the tracked catalog for the benchmark dataset. For a custom build, pass the generated
-catalog with `--dataset-config`; it records the actual dimensions, ID ranges, and fingerprint.
-Keep generated arrays, mappings, and fitted vocabularies local.
+| Setting | Protocol |
+|---|---|
+| Train / validation | Sort official training impressions by timestamp and impression ID; split at the 90% timestamp boundary, keeping timestamp ties together. |
+| Test | Sample 10% of official validation impressions without replacement, seed 2025: 24,465 impressions. |
+| History | Last five clicks from the provider's fixed pre-split histories, left-padded with zeros. |
+| Missing features | Zero-fill embeddings without dropping candidate rows or valid history positions. |
+| ID fields | User/article IDs plus 19 categorical and 37 bucketed article, history and impression fields. |
+| Vocabulary | Fit categories on training inputs only; numeric buckets have fixed edges. Missing, OOV and padding IDs are distinct. |
 
-### Adding a dataset loader
+The loader returns the 56 extra fields as `attribute_ids` with shape `[B, 56, 16]`, where 16 is the maximum number of tokens per field.
+Models embed these IDs with the shared table, mean-pool non-padding tokens per field, then use the target ID projection for pooled models or the user ID projection for sequence models.
 
-A loader exposes `dataset_name`, an audited `DatasetManifest`, and `iter_batches(split)`
-yielding `mmctr.core.Batch` objects with explicit history masks. Quantization also uses
-`get_multi_modal()` to read shared item features. Register the loader in the dataset registry.
-The old `get_data` / `get_data_seq`, tuple adapters and `DatasetManifest.from_config` are
-removed; construct the manifest from the processed data and return `Batch` directly.
+## Local Data Paths
+
+For processed data stored elsewhere, copy the template, fill in absolute paths and add `--use-local-data` to training.
+Environment variables such as `MMCTR_TIKTOK_DATA_DIR` override the corresponding local setting.
+
+```bash
+cp configs/local/paths.example.yaml configs/local/paths.yaml
+# Edit paths.yaml to point to your processed datasets.
+bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0 --use-local-data
+```
+
+## Adding a Dataset Loader
+
+Expose `dataset_name`, a `DatasetManifest`, and `iter_batches(split)` yielding `Batch` objects with explicit history masks, then register the loader.
+Quantizers also need `get_multi_modal()` to read shared item features; keep source hashes, manifests, mappings and generated arrays with the local data.

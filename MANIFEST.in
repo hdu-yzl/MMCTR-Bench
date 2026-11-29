@@ -19,12 +19,4 @@ global-exclude MMCTR_Benchmark*.pdf
 global-exclude *.py[cod]
 global-exclude __pycache__
 
-# Local diagnostic work is retained on disk but is not part of the public package.
-prune src/mmctr/analysis
-exclude configs/experiments/diagnostic-tuning.example.yaml
-exclude tests/integration/test_diagnostic_cli_local.py
-exclude tests/unit/test_diagnostic_*.py
-exclude tests/unit/test_antm2c_cold_diagnostics.py
-exclude tests/unit/test_paper_cold.py
-exclude tests/unit/test_efficiency_protocol.py
-exclude tests/unit/test_analysis_experiments.py
+recursive-include src/mmctr/analysis *.md

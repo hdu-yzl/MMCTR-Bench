@@ -38,7 +38,7 @@ class CanonicalBaselineTests(unittest.TestCase):
             model["attention_mlp_dims"] = [4]
         return model, {"id_feature_num": 32}
 
-    def test_all_migrated_baselines_forward_and_backward(self):
+    def test_all_baselines_forward_and_backward(self):
         from mmctr.models import DNN
 
         for name in ("dnn", "dcn", "deepfm", "autoint", "din"):

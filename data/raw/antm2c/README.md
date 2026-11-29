@@ -1,11 +1,7 @@
-# AntM2C raw inputs
+# AntM2C Inputs
 
-The user must obtain AntM2C from the original ATEC/provider flow. The dataset accompanies Zhaoxin
-Huan et al., *Exploring Multi-Scenario Multi-Modal CTR Prediction with a Large-Scale Dataset*
-(SIGIR 2024). This repository does not download or redistribute it. Keep the provider URL, access
-date, terms, archive name, and SHA-256 values in an ignored local provenance record.
-
-Recommended placement:
+Obtain AntM2C from the [ATEC provider](https://www.atecup.cn/OfficalDataSet) and retain its terms and source hashes locally.
+Use this layout for raw events, images and optional local encoders:
 
 ```text
 data/raw/antm2c/
@@ -13,27 +9,25 @@ data/raw/antm2c/
 │   ├── antm2c_10m_part0
 │   ├── antm2c_10m_part1
 │   └── antm2c_10m_part2
-├── images/
-│   └── AntM2C_image.tar.gz
+├── images/AntM2C_image.tar.gz
 ├── encoders/
-│   ├── bert/          # provider-approved local BERT checkpoint
-│   └── chinese-clip/  # provider-approved local ChineseCLIP checkpoint
-└── legacy-v1/         # optional: 28 TFRecords + text_feature.npy + image_feature.npy
+│   ├── bert/
+│   └── chinese-clip/
+└── tfrecords/  # Split TFRecords, text_feature.npy and image_feature.npy
 ```
 
-The raw-event/history and streaming encoder implementations live in
-`mmctr.data.datasets.antm2c.raw` and `mmctr.data.datasets.antm2c.encoders`. They validate the raw
-boundary but do not silently overwrite the published `canonical-v1` store. A complete raw
-re-encoding must use a new version such as `canonical-v2`.
+## Prepare Training Arrays
 
-The optional `legacy-v1/` layout is only for reproducing the existing TFRecord-to-named-array
-conversion:
+The converter reads 28 split TFRecords and shared item arrays from `tfrecords/`.
+After [environment setup](../../../README.md#requirements), run:
 
 ```bash
-<SERVER_ENV>/bin/python -m mmctr.data.datasets.antm2c.canonical \
-  --source-dir data/raw/antm2c/legacy-v1 \
+"$MMCTR_PYTHON" -m mmctr.data.datasets.antm2c.canonical \
+  --source-dir data/raw/antm2c/tfrecords \
   --output-dir data/processed/antm2c/canonical-v1
 ```
 
-Do not extract the 24+ GB image archive into Git. The image adapter can stream selected members
-directly from the archive.
+## Raw Events and Encoders
+
+Raw-event/history processing is in `mmctr.data.datasets.antm2c.raw`; batched extraction is in `mmctr.data.datasets.antm2c.encoders`, whose image adapter streams archive members without unpacking the full archive.
+Install `.[multimodal]` for encoder dependencies and write regenerated features to a separate output directory.
