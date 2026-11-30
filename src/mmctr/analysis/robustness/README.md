@@ -1,7 +1,7 @@
 # Robustness to missing modalities
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.robustness.run \
+python -m mmctr.analysis.robustness.run \
   --dataset antm2c --model simcen --probability 0.3 --cuda 0
 ```
 

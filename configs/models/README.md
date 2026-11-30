@@ -1,6 +1,6 @@
 # Model Parameters
 
-Edit `configs/models/<dataset>/<model>.yaml` to change a model's settings.
+Edit a model file such as `configs/models/tiktok/dmf.yaml` to change its settings.
 
 | Key | Contents |
 |---|---|
@@ -35,7 +35,7 @@ Search ranges are defined in [model_search.py](../../src/mmctr/experiments/model
 Prepare QARM/PSRQ artifacts before single-model training or tuning:
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.quantization.ensure --dataset-name tiktok --cuda 0
+python -m mmctr.quantization.ensure --dataset-name tiktok --cuda 0
 ```
 
 Batch training prepares missing artifacts automatically. Artifacts are stored in
@@ -44,5 +44,5 @@ Batch training prepares missing artifacts automatically. Artifacts are stored in
 ## Options
 
 - Validate a file: `mmctr validate-config --config configs/models/tiktok/dmf.yaml`.
-- Use another parameter directory: `--model-config-dir <directory>`.
+- Set the parameter directory: `--model-config-dir configs/models`.
 - Require matching parameter-selection data: `mmctr train --strict-data-match`.

@@ -1,8 +1,6 @@
-# MMCTR-Bench
+# KDD27_MMCTR-Bench
 
-Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**.
-
-Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
+Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**.Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
 Xiuqiang He, Zhong Ming.
 
 **Please cite our paper if you use this code. Thanks!**
@@ -14,19 +12,16 @@ Run the following from the repository root in the existing `bm` environment; for
 
 ```bash
 conda activate bm
-export MMCTR_PYTHON="$(command -v python)"
-export PIP_CACHE_DIR="$PWD/.cache/pip" TMPDIR="$PWD/.tmp"
-mkdir -p "$PIP_CACHE_DIR" "$TMPDIR"
-"$MMCTR_PYTHON" -m pip install -e '.[training,data,optuna]'
+python -m pip install -e '.[training,data,optuna]'
 ```
 
 ## Data Preprocessing
 
-Download [AntM2C](https://www.atecup.cn/OfficalDataSet), [MicroLens](https://github.com/westlake-repl/MicroLens), [TikTok](https://github.com/HKUDS/MMSSL), and [EB-NeRD](https://recsys.eb.dk/dataset/) into `data/raw/<dataset>/` using the [required file layouts](data/README.md).
+Download [AntM2C](https://www.atecup.cn/OfficalDataSet), [MicroLens](https://github.com/westlake-repl/MicroLens), [TikTok](https://github.com/HKUDS/MMSSL), and [EB-NeRD](https://recsys.eb.dk/dataset/) into dataset subdirectories under `data/raw/` using the [required file layouts](data/README.md).
 See [data preparation](data/README.md) for all four datasets; for example, prepare EB-NeRD with:
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.data.datasets.ebnerd --prepare \
+python -m mmctr.data.datasets.ebnerd --prepare \
   --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd \
   --config-output .tmp/ebnerd-catalog.yaml
 ```
@@ -34,7 +29,7 @@ See [data preparation](data/README.md) for all four datasets; for example, prepa
 ## Usage
 
 Train one model or all 23 models on a dataset; batch training prepares missing QARM/PSRQ quantizers automatically.
-Parameters are in `configs/models/<dataset>/<model>.yaml`, and results are saved under `outputs/training/`.
+Parameters are in `configs/models/`, for example `configs/models/tiktok/dmf.yaml`, and results are saved under `outputs/training/`.
 
 ```bash
 bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0
@@ -57,10 +52,10 @@ Run alignment, fusion, cold-start (AntM2C/EB-NeRD), or missing-modality experime
 Add `--dry-run` to preview settings; results are saved under `outputs/analysis/`, with options described in the [analysis guide](src/mmctr/analysis/README.md).
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine
-"$MMCTR_PYTHON" -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf
-"$MMCTR_PYTHON" -m mmctr.analysis.cold_start.run --dataset antm2c --model psrq
-"$MMCTR_PYTHON" -m mmctr.analysis.robustness.run --dataset antm2c --model simcen --probability 0.3
+python -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine
+python -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf
+python -m mmctr.analysis.cold_start.run --dataset antm2c --model psrq
+python -m mmctr.analysis.robustness.run --dataset antm2c --model simcen --probability 0.3
 ```
 
 ## Models
@@ -69,8 +64,8 @@ The benchmark includes five ID-only baselines, 16 multimodal methods; see [model
 Use the listed names with `--model`, or `--models dmf,qarm,psrq` to train a subset.
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.cli list-models
-"$MMCTR_PYTHON" -m mmctr.cli list-datasets
+python -m mmctr.cli list-models
+python -m mmctr.cli list-datasets
 ```
 
 <!-- MAIN_TABLE_SNAPSHOT_START -->

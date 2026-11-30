@@ -1,7 +1,7 @@
 # Fusion compatibility
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.fusion.run --model make --method maf --dataset antm2c
+python -m mmctr.analysis.fusion.run --model make --method maf --dataset antm2c
 ```
 
 Choose **one** operator: `cat`, `dmf`, `dta`, `fq-former`, `lmf`, `maf`, `mtfn`, `simcen`,

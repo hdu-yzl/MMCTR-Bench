@@ -4,10 +4,10 @@ Each run selects one model, dataset and seed; defaults are AntM2C, seed 2025 and
 Run from the repository root after the main [environment setup](../../../README.md#requirements).
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.alignment.run --model dmf --method cosine
-"$MMCTR_PYTHON" -m mmctr.analysis.fusion.run --model make --method maf
-"$MMCTR_PYTHON" -m mmctr.analysis.cold_start.run --model psrq
-"$MMCTR_PYTHON" -m mmctr.analysis.robustness.run --model simcen --probability 0.3
+python -m mmctr.analysis.alignment.run --model dmf --method cosine
+python -m mmctr.analysis.fusion.run --model make --method maf
+python -m mmctr.analysis.cold_start.run --model psrq
+python -m mmctr.analysis.robustness.run --model simcen --probability 0.3
 ```
 
 ## Experiments
@@ -25,7 +25,7 @@ Prepare dataset-matched quantizers before using QARM or PSRQ.
 ## Settings
 
 Use `--dataset`, `--seed`, `--cuda` (`-1` for CPU), and `--dry-run`; `--help` lists all options.
-Runs read `configs/models/<dataset>/<model>.yaml`. Select another parameter root with
+Runs read model files such as `configs/models/antm2c/dmf.yaml`. Select another parameter root with
 `--model-config-dir` or dataset catalog with `--dataset-config`.
 For per-run overrides, `--config` accepts a YAML file containing `model` and/or `training` mappings.
 
@@ -34,8 +34,8 @@ For per-run overrides, `--config` accepts a YAML file containing `model` and/or 
 Freeze baseline settings with the regular tuner first: alignment selects only its coefficient, and other families use fixed settings with validation early stopping.
 Paired runs train their controls independently with the same seed and budget; test results never select parameters, and selected weights stay in memory.
 
-Results are saved to `outputs/analysis/<family>/<dataset>/<model>/<run-id>/`; existing run IDs cannot be overwritten.
-Each arm stores its run files directly under `treatment/<run-id>/` or `control/<run-id>/`. Fixed settings use one training run per arm; only searches create trial histories and frozen-selection files. The final report includes each arm’s validation selection and metrics.
+Each run gets a new directory under its experiment, dataset and model, for example `outputs/analysis/fusion/antm2c/make/`.
+Treatment and control runs use the `treatment/` and `control/` subdirectories. Fixed settings use one training run per arm; only searches create trial histories and frozen-selection files. The final report includes each arm’s validation selection and metrics.
 
 `protocol.json` records settings and source/data fingerprints; `result.json` and `result.csv` contain metrics and comparisons, and `status.json` records completion or failure.
 

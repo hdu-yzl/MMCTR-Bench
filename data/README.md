@@ -1,6 +1,6 @@
 # Data Preparation
 
-Put inputs in `data/raw/<dataset>/`; processed data goes to `data/processed/<dataset>/`.
+Put inputs under `data/raw/` and processed data under `data/processed/`, each in its dataset subdirectory.
 Run these commands from the repository root after [environment setup](../README.md#requirements).
 
 ## AntM2C
@@ -18,7 +18,7 @@ data/raw/antm2c/tfrecords/
 ```
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.data.datasets.antm2c.canonical \
+python -m mmctr.data.datasets.antm2c.canonical \
   --source-dir data/raw/antm2c/tfrecords --output-dir data/processed/antm2c
 ```
 
@@ -30,7 +30,7 @@ Source: [MicroLens](https://github.com/westlake-repl/MicroLens).
 Place `train.parquet` and `item_feature.parquet` in `data/raw/microlens/`.
 
 ```bash
-"$MMCTR_PYTHON" - <<'PY'
+python - <<'PY'
 from pathlib import Path
 from mmctr.data.datasets.microlens.preprocessing import prepare_microlens
 
@@ -45,7 +45,7 @@ Place `train.json`, `val.json`, `test.json`, `text_feat.npy`, `image_feat.npy`
 and `audio_feat.npy` in `data/raw/tiktok/`.
 
 ```bash
-"$MMCTR_PYTHON" - <<'PY'
+python - <<'PY'
 from pathlib import Path
 from mmctr.data.datasets.tiktok.preprocessing import prepare_tiktok
 
@@ -72,7 +72,7 @@ data/raw/ebnerd/
 ```
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.data.datasets.ebnerd --prepare \
+python -m mmctr.data.datasets.ebnerd --prepare \
   --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd \
   --config-output .tmp/ebnerd-catalog.yaml
 ```
@@ -80,11 +80,11 @@ data/raw/ebnerd/
 ## Data Paths
 
 Dataset paths and feature selections are in `configs/datasets/catalog.yaml`.
-For data stored elsewhere, set its processed directory:
+Set a dataset's processed directory with an environment variable:
 
 ```bash
-export MMCTR_TIKTOK_DATA_DIR=/absolute/path/to/tiktok
+export MMCTR_TIKTOK_DATA_DIR=data/processed/tiktok
 ```
 
-Use `--dataset-config <catalog.yaml>` for a custom catalog. Each processed directory
+Use `--dataset-config .tmp/ebnerd-catalog.yaml` for a custom catalog. Each processed directory
 must contain its `manifest.json` and data arrays.

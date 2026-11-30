@@ -1,7 +1,7 @@
 # Mixed user-item cold start
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.cold_start.run --model psrq --dataset antm2c
+python -m mmctr.analysis.cold_start.run --model psrq --dataset antm2c
 ```
 
 `--regime both` is the default; use `few` or `zero` for one population. Train once on
@@ -39,7 +39,7 @@ invented AUC is written. `relative_drop_percent` compares with the same model's 
 Optional statistics-only preparation:
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.cold_start.prepare --dataset antm2c \
+python -m mmctr.analysis.cold_start.prepare --dataset antm2c \
   --output outputs/analysis/antm2c-cold-populations.json
 ```
 

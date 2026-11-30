@@ -4,7 +4,7 @@ Choose `kl`, `infonce`, `cosine`, `mmd`, or `adv`; validation AUC selects a coef
 Use `--weight` to fix one coefficient; model settings and native auxiliary losses stay fixed in both experiment and control.
 
 ```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.alignment.run \
+python -m mmctr.analysis.alignment.run \
   --dataset antm2c --model dmf --method cosine --cuda 0
 ```
 
