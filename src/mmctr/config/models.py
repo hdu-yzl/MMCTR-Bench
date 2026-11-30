@@ -31,7 +31,7 @@ def model_config_path(directory: Path, dataset: str, model: str) -> Path:
 def load_model_config(
     directory: Path, dataset: str, model: str, data_fingerprint: Optional[str] = None
 ) -> Dict[str, Any]:
-    """Return saved defaults only when they match the requested dataset identity."""
+    """Load parameters; check their data identity when a fingerprint is supplied."""
 
     path = model_config_path(directory, dataset, model)
     payload = load_yaml_mapping(path)
@@ -40,7 +40,7 @@ def load_model_config(
         ("dataset", dataset),
         ("model_name", model),
     ):
-        if payload.get(key) != expected:
+        if key in payload and payload[key] != expected:
             raise ConfigValidationError(["model config {} mismatch: {}".format(key, path)])
     if (
         data_fingerprint is not None
@@ -48,6 +48,7 @@ def load_model_config(
         and payload["data_fingerprint"] != data_fingerprint
     ):
         raise ConfigValidationError(["model config data_fingerprint mismatch: {}".format(path)])
+    payload.setdefault("selection", {})
     for key in ("model", "training", "selection"):
         if not isinstance(payload.get(key), dict):
             raise ConfigValidationError(["model config {} must be a mapping".format(key)])
@@ -114,9 +115,6 @@ def write_model_config(selection_path: Path, directory: Path) -> Path:
             raise ConfigValidationError(["write-back requires finite validation metrics"])
     training = {key: frozen_config["training"][key] for key in sorted(MODEL_TRAINING_KEYS)}
     payload = {
-        "schema_version": 1,
-        "dataset": dataset,
-        "model_name": model,
         "data_fingerprint": fingerprint,
         "model": model_config,
         "training": training,

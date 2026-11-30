@@ -6,7 +6,7 @@ from mmctr.analysis.cold_start.prepare import build_cold_populations
 
 
 def test_shard_order_user_zero_and_independent_item_counts(tmp_path):
-    layout = {"storage_format": "sharded-named-npy-v1", "splits": {}}
+    layout = {"storage_format": "sharded-named-npy", "splits": {}}
     arrays = {
         "train": [([0, 0, 0, 0, 0], [1, 1, 1, 1, 1], [0, 1, 0, 1, 0]), ([2], [3], [1])],
         "val": [([9, 0], [1, 8], [0, 1]), ([2, 9], [3, 8], [1, 0])],

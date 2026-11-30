@@ -4,7 +4,7 @@ import torch
 
 from mmctr.core import Batch, ContractError
 from mmctr.models.common.base import BaseSeqModel, HistoryCapability
-from mmctr.models.common.registry import create_model, model_spec
+from mmctr.models.common.registry import create_model
 
 
 def make_batch(all_padding=False, batch_size=2):
@@ -191,11 +191,6 @@ class CanonicalComplexSequenceTests(unittest.TestCase):
         model_config, data_config = configs()
         create_model("marn", model_config, data_config)
         self.assertEqual(anomaly_mode, torch.is_anomaly_enabled())
-
-    def test_registry_uses_individual_model_modules(self):
-        for name in ("dmf", "marn"):
-            specification = model_spec(name)
-            self.assertEqual("mmctr.models.mm_models.{}".format(name), specification.module)
 
 
 if __name__ == "__main__":

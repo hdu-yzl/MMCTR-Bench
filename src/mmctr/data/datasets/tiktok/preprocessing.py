@@ -18,7 +18,6 @@ from mmctr.data.datasets.arrays import (
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
 
-TIKTOK_VERSION = "tiktok-canonical-v1"
 SPLIT_NAMES = ("train", "val", "test")
 MODALITY_FILES = {
     "text": "text_feat.npy",
@@ -243,7 +242,7 @@ def prepare_tiktok(
     expected_metadata = {
         "seed": int(seed),
         "negative_ratio": int(negative_ratio),
-        "split_protocol": "official-split-causal-prefix-negative-v1",
+        "split_protocol": "official-split-causal-prefix-negative",
     }
     if output_dir.exists():
         manifest_path = output_dir / "manifest.json"
@@ -285,8 +284,7 @@ def prepare_tiktok(
         )
         manifest = DatasetManifest(
             name="tiktok",
-            version=TIKTOK_VERSION,
-            storage_format="named-npy-v1",
+            storage_format="named-npy",
             sequence_length=int(sequence_length),
             padding_id=0,
             id_offsets={"user": 1, "item": item_id_offset},
@@ -307,4 +305,4 @@ def prepare_tiktok(
     return manifest
 
 
-__all__ = ["TIKTOK_VERSION", "prepare_tiktok"]
+__all__ = ["prepare_tiktok"]

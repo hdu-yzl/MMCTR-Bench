@@ -3,19 +3,15 @@ include LICENSE
 include CONTRIBUTING.md
 include environment.yml
 include data/README.md
-recursive-include data *.md
-include docs/data.md
-include docs/models.md
-include docs/benchmark-protocol.md
 recursive-include configs *.yaml
 include configs/models/README.md
 recursive-include scripts *.sh *.py
 recursive-include tests *.py *.json
-prune configs/local
-include configs/local/paths.example.yaml
 exclude scripts/run_ebnerd_id16*_once.py
 global-exclude MMCTR_Benchmark*.pdf
 global-exclude *.py[cod]
 global-exclude __pycache__
 
 recursive-include src/mmctr/analysis *.md
+
+prune docs

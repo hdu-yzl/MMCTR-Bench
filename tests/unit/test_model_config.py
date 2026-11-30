@@ -110,3 +110,13 @@ def test_ctr_write_back_preserves_independent_psrq_pretraining(tmp_path):
     updated = load_model_config(directory, "tiktok", "psrq")
     assert updated["training"]["lr"] == 1e-5
     assert updated["pretraining"] == pretraining
+
+
+def test_minimal_model_file_needs_only_parameters(tmp_path):
+    directory = tmp_path / "models"
+    path = directory / "tiktok" / "dnn.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("model: {dropout: 0.1}\ntraining: {lr: 0.001}\n")
+    config = load_model_config(directory, "tiktok", "dnn")
+    assert config["selection"] == {}
+    assert config["model"] == {"dropout": 0.1}

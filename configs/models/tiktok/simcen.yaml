@@ -1,6 +1,3 @@
-schema_version: 1
-dataset: tiktok
-model_name: simcen
 model:
   latent_dim: 128
   projection_dim: 128
@@ -47,4 +44,4 @@ selection:
     no_test_access_during_selection: true
   source: outputs/model-anomaly-audit/selection-tiktok-simcen.json
   sha256: 897fce2f0f9ccdde2a453213d1c0d7219e8369e74c9e14738eaa4ad475efb31a
-data_fingerprint: a908bb25f28f899bf2cf21f81483ae67d2106adea582e0e5576a2e9cb1ff05bc
+data_fingerprint: 526cc8bb3446c70b18d15dd9ab9b9f8f396757f3aca731c40927fe53bd849545

@@ -1,6 +1,7 @@
 """Typed contracts shared by data, models, training, and experiments."""
 
 import math
+from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -130,21 +131,22 @@ class Batch:
     def to(self, device: DeviceLike, non_blocking: bool = False) -> "Batch":
         """Return a new batch with all tensors moved to ``device``."""
 
-        def move(values: TensorMap) -> Dict[str, torch.Tensor]:
-            return {
+        moved = copy(self)
+        for field_name in (
+            "user_features",
+            "item_features",
+            "history_features",
+            "context_features",
+        ):
+            values = {
                 name: value.to(device=device, non_blocking=non_blocking)
-                for name, value in values.items()
+                for name, value in getattr(self, field_name).items()
             }
-
-        return Batch(
-            user_features=move(self.user_features),
-            item_features=move(self.item_features),
-            history_features=move(self.history_features),
-            history_mask=self.history_mask.to(device=device, non_blocking=non_blocking),
-            labels=self.labels.to(device=device, non_blocking=non_blocking),
-            context_features=move(self.context_features),
-            metadata=self.metadata,
-        )
+            object.__setattr__(moved, field_name, MappingProxyType(values))
+        for field_name in ("history_mask", "labels"):
+            value = getattr(self, field_name).to(device=device, non_blocking=non_blocking)
+            object.__setattr__(moved, field_name, value)
+        return moved
 
 
 @dataclass(frozen=True)

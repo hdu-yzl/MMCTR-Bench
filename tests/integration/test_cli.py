@@ -34,7 +34,7 @@ class CliIntegrationTest(unittest.TestCase):
         self.assertIn("list-models", root.stdout)
         self.assertIn("list-quantizers", root.stdout)
         self.assertEqual(train.returncode, 0, msg=train.stderr)
-        self.assertIn("--use-local-data", train.stdout)
+        self.assertIn("--dataset-config", train.stdout)
         self.assertNotIn("tensorflow", (root.stderr + train.stderr).lower())
 
     def test_list_commands_are_deterministic(self):

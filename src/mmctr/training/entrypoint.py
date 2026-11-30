@@ -1,6 +1,7 @@
 """Build a training run from dataset/model settings and manage its lifecycle."""
 
 import argparse
+import os
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
@@ -8,11 +9,8 @@ import torch
 
 from mmctr.config import (
     MODEL_TRAINING_KEYS,
-    ConfigValidationError,
-    load_local_paths,
+    load_dataset_catalog,
     load_model_config,
-    load_yaml_mapping,
-    resolve_dataset_config,
     resolve_training_config,
 )
 from mmctr.core import RunResult
@@ -43,7 +41,6 @@ class Trainer:
         self,
         dataset_name: str = "antm2c",
         model_name: str = "dnn",
-        use_local_data: bool = False,
         cuda: Optional[int] = None,
         output_root: Optional[str] = None,
         seed: Optional[int] = None,
@@ -52,29 +49,19 @@ class Trainer:
         model_overrides: Optional[Mapping] = None,
         training_overrides: Optional[Mapping] = None,
         model_config_dir: Optional[Path] = None,
-        validate_model_data: bool = True,
+        validate_model_data: bool = False,
+        run_parent: Optional[Path] = None,
     ) -> None:
         requested_model_name = str(model_name).lower()
         specification = model_spec(requested_model_name)
         self.model_name = specification.name
         self.dataset_name = str(dataset_name).lower()
 
-        all_data_config = load_yaml_mapping(
-            dataset_config_path or PROJECT_ROOT / "configs/datasets/catalog.yaml"
-        )
-        local_paths = None
-        if use_local_data:
-            local_paths = load_local_paths(PROJECT_ROOT / "configs/local/paths.yaml")
-            if self.dataset_name not in local_paths.datasets:
-                raise ConfigValidationError(
-                    ["local path for dataset {!r} is missing".format(self.dataset_name)]
-                )
-        dataset_config = resolve_dataset_config(
+        dataset_config = load_dataset_catalog(
+            dataset_config_path or PROJECT_ROOT / "configs/datasets/catalog.yaml",
             self.dataset_name,
-            all_data_config[self.dataset_name],
             project_root=PROJECT_ROOT,
-            local_paths=local_paths,
-        )
+        )[self.dataset_name]
         parameters = load_model_config(
             model_config_dir or PROJECT_ROOT / "configs/models",
             self.dataset_name,
@@ -91,24 +78,26 @@ class Trainer:
         self.data_config = {self.dataset_name: dataset_config}
         if set(training_overrides) - MODEL_TRAINING_KEYS:
             raise ValueError("unsupported training tuning override")
-        self.train_config = resolve_training_config(training_overrides, PROJECT_ROOT).to_dict()
+        runtime = dict(training_overrides)
         if seed is not None:
             if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
                 raise ValueError("seed must be an integer in [0, 2**32)")
-            self.train_config["seed"] = seed
-        quantization_artifact_dir = self.train_config["quantization_artifact_dir"]
+            runtime["seed"] = seed
         if cuda is not None:
-            self.train_config["cuda"] = cuda
-        local_output_root = local_paths.output_root if local_paths else None
-        resolved_output_root = output_root or local_output_root or self.train_config["output_root"]
+            runtime["cuda"] = cuda
+        if output_root or os.environ.get("MMCTR_OUTPUT_ROOT"):
+            runtime["output_root"] = output_root or os.environ["MMCTR_OUTPUT_ROOT"]
+        self.train_config = resolve_training_config(runtime, PROJECT_ROOT).to_dict()
+        quantization_artifact_dir = self.train_config["quantization_artifact_dir"]
         experiment_config = {
             "model": self.model_config,
             "data": self.data_config[self.dataset_name],
             "train": self.train_config,
         }
         self.run_context = create_run_context(
-            output_root=resolved_output_root,
+            output_root=self.train_config["output_root"],
             experiment_name="training",
+            run_parent=run_parent,
             dataset=self.dataset_name,
             model=self.model_name,
             resolved_config=experiment_config,
@@ -117,15 +106,19 @@ class Trainer:
                 "checkpoint_policy": "disk" if save_checkpoints else "memory_best_only",
                 "seed": self.train_config.get("seed"),
                 "parameter_selection": parameters["selection"],
+                "parameter_data_fingerprint": parameters.get("data_fingerprint"),
+                "parameter_data_match": (
+                    parameters["data_fingerprint"] == dataset_config["fingerprint"]
+                    if parameters.get("data_fingerprint")
+                    else None
+                ),
+                "strict_parameter_data": validate_model_data,
                 "requested_cuda": self.train_config.get("cuda"),
-                "data_version": self.data_config[self.dataset_name].get("version", "unknown"),
                 "data_fingerprint": self.data_config[self.dataset_name].get(
                     "fingerprint", "unknown"
                 ),
             },
         )
-        self.train_config["checkpoint_dir"] = str(self.run_context.checkpoints_dir)
-        self.train_config["log_dir"] = str(self.run_context.root_dir)
         experiment_config["run"] = self.run_context.runtime_config()
         self.run_context.write_resolved_config(experiment_config)
         try:
@@ -136,9 +129,17 @@ class Trainer:
             )
             self.logger = helper.get_logger(
                 f"{self.model_name}.{self.run_context.run_id}",
-                self.train_config["log_dir"],
+                str(self.run_context.root_dir),
                 filename="run.log",
             )
+            if (
+                parameters.get("data_fingerprint")
+                and parameters["data_fingerprint"] != dataset_config["fingerprint"]
+            ):
+                self.logger.info(
+                    "Reusing hyperparameters selected on another manifest; "
+                    "original selection and current data fingerprints are recorded separately."
+                )
             self.runtime_kind = "canonical"
             # Initialize random generators before constructing the model.
             helper.setup_seed(self.train_config["seed"])
@@ -319,11 +320,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="MMCTR canonical training entry point")
     parser.add_argument("--dataset_name", default="antm2c")
     parser.add_argument("--model_name", default="dnn")
-    parser.add_argument("--use_local_data", action="store_true")
     parser.add_argument("--cuda", type=int, default=None)
     parser.add_argument("--output_root", default=None)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--no-checkpoints", action="store_true")
+    parser.add_argument("--strict-data-match", action="store_true")
     return parser
 
 
@@ -332,11 +333,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     trainer = Trainer(
         dataset_name=arguments.dataset_name,
         model_name=arguments.model_name,
-        use_local_data=arguments.use_local_data,
         cuda=arguments.cuda,
         output_root=arguments.output_root,
         seed=arguments.seed,
         save_checkpoints=not arguments.no_checkpoints,
+        validate_model_data=arguments.strict_data_match,
     )
     trainer.run()
     return 0

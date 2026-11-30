@@ -35,11 +35,11 @@ def _run_train(arguments: argparse.Namespace) -> int:
     trainer = Trainer(
         dataset_name=arguments.dataset_name,
         model_name=arguments.model_name,
-        use_local_data=arguments.use_local_data,
         cuda=arguments.cuda,
         output_root=arguments.output_root,
         seed=arguments.seed,
         save_checkpoints=not arguments.no_checkpoints,
+        validate_model_data=arguments.strict_data_match,
         dataset_config_path=arguments.dataset_config,
         model_config_dir=arguments.model_config_dir,
     )
@@ -168,7 +168,6 @@ def _add_train_arguments(parser: argparse.ArgumentParser) -> None:
         "--dataset-config", default=None, help="Explicit dataset catalog YAML for this run"
     )
     parser.add_argument("--model-name", default="dnn")
-    parser.add_argument("--use-local-data", action="store_true")
     parser.add_argument("--cuda", type=int, default=None)
     parser.add_argument("--output-root", default=None)
     parser.add_argument("--seed", type=int, default=None)
@@ -184,6 +183,11 @@ def _add_train_arguments(parser: argparse.ArgumentParser) -> None:
         "--no-checkpoints",
         action="store_true",
         help="keep validation-selected weights in memory; write no pt files",
+    )
+    parser.add_argument(
+        "--strict-data-match",
+        action="store_true",
+        help="require the current manifest to match saved parameter-selection provenance",
     )
     parser.add_argument("--num-threads", type=int, default=8)
     parser.set_defaults(handler=_run_train)

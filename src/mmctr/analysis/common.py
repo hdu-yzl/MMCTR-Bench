@@ -55,16 +55,13 @@ def _write(path, payload):
 
 
 def execute(args, family, settings, attach=None, final_evaluator=None, *, paired=True):
-    """Train one chosen model; freeze validation selection before each final test.
-
-    A paired study independently trains a native control with exactly the same
-    fixed model/training settings. Alignment searches only its loss coefficient.
-    No method comparison, seed selection or model sweep is implicit.
-    """
+    """Train each experiment arm and evaluate validation-selected weights on test."""
     from mmctr.models.common.registry import model_spec
 
     model_name = model_spec(args.model).name
     overrides = _overrides(args.config)
+    if not settings:
+        raise ContractError("analysis requires at least one setting")
     protocol = {
         "version": "paper-analysis-v1",
         "family": family,
@@ -98,7 +95,7 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
         entrypoint.PROJECT_ROOT,
     )
     run_id = (
-        args.run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8]
+        args.run_id or datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + "-" + uuid4().hex[:8]
     )
     if Path(run_id).name != run_id or run_id in (".", ".."):
         raise ContractError("run-id must be a single directory name")
@@ -114,8 +111,7 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
     _write(root / "status.json", {"status": "running"})
 
     def run_arm(name, candidates, intervention, evaluator):
-        tuner = ValidationOnlyTuner(root, name, family, protocol["data_fingerprint"], [args.seed])
-
+        arm_dir = root / name
         adaptations: Dict[str, Any] = {}
 
         def factory(candidate):
@@ -127,11 +123,14 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
                 save_checkpoints=False,
                 model_config_dir=args.model_config_dir,
                 dataset_config_path=args.dataset_config,
-                output_root=str(tuner.study_dir / "runs"),
+                output_root=str(root),
+                run_parent=arm_dir,
                 model_overrides=overrides.get("model"),
                 training_overrides=overrides.get("training"),
             )
             try:
+                if trainer.data_config[args.dataset]["fingerprint"] != protocol["data_fingerprint"]:
+                    raise ContractError("analysis data changed after the protocol was recorded")
                 setup_seed(args.seed)
                 detail = intervention(trainer, candidate) if intervention else {}
                 adaptations.clear()
@@ -155,6 +154,44 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
                 trainer.run_context.finalize("failed", error=repr(error))
                 raise
 
+        if len(candidates) == 1:
+            import torch
+
+            trainer = factory(candidates[0])
+            try:
+                fitted = trainer.run(evaluate_test=False)
+                epoch = int(fitted.metrics["best_epoch"])
+                selection = {
+                    "setting": candidates[0],
+                    "seed": args.seed,
+                    "run_id": trainer.run_context.run_id,
+                    "data_fingerprint": protocol["data_fingerprint"],
+                    "best_epoch": epoch,
+                    "validation_auc": fitted.metrics["val_auc"],
+                    "validation_log_loss": fitted.metrics["val_log_loss"],
+                }
+                trainer.run_context.update_metadata(
+                    {"status": "running", "stage": "final_test", "selection": selection}
+                )
+                with torch.no_grad():
+                    result = (
+                        evaluator(trainer, epoch) if evaluator else trainer.evaluate_final(epoch)
+                    )
+                trainer.run_context.finalize(
+                    "completed", summary={**fitted.metrics, **result.metrics}
+                )
+                return {
+                    "adaptation": dict(adaptations),
+                    "metrics": dict(result.metrics),
+                    "metadata": dict(result.metadata),
+                    "run_dir": str(trainer.run_context.root_dir),
+                    "selection": selection,
+                }
+            except BaseException as error:
+                trainer.run_context.finalize("failed", error=repr(error))
+                raise
+
+        tuner = ValidationOnlyTuner(root, name, family, protocol["data_fingerprint"], [args.seed])
         result = run_validation_search(
             tuner,
             candidates,
@@ -172,7 +209,7 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
         }
 
     try:
-        # Tune each experiment arm independently on validation AUC.
+        # Train treatment and control independently.
         treatment = run_arm("treatment", settings, attach, final_evaluator)
         baseline = run_arm("control", [{}], None, None) if paired else None
         report = {"protocol": protocol, "treatment": treatment, "control": baseline}

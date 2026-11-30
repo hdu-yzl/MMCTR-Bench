@@ -21,7 +21,7 @@ from .tfrecord_layout import AntM2CTFRecordLayout, discover_tfrecords
 
 
 CANONICAL_SCHEMA_VERSION = 1
-CANONICAL_STORAGE_FORMAT = "sharded-named-npy-v1"
+CANONICAL_STORAGE_FORMAT = "sharded-named-npy"
 CONTEXT_INDICES = {
     "service_text": 0,
     "query_text": 1,
@@ -409,7 +409,6 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
     layout = state["layout"]
     manifest = DatasetManifest(
         name="antm2c",
-        version="antm2c-canonical-v1",
         storage_format=CANONICAL_STORAGE_FORMAT,
         sequence_length=int(layout["sequence_length"]),
         padding_id=0,
@@ -703,7 +702,6 @@ class AntM2CCanonicalLoader:
                     context_features=context_features,
                     metadata={
                         "dataset": self.dataset_name,
-                        "dataset_version": self.manifest.version,
                         "dataset_fingerprint": self.manifest.fingerprint,
                         "split": canonical_split,
                         "batch_index": batch_index,
@@ -720,7 +718,7 @@ class AntM2CCanonicalLoader:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Convert AntM2C TFRecords to canonical-v1")
+    parser = argparse.ArgumentParser(description="Convert AntM2C TFRecords to training arrays")
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--shard-size", type=int, default=8_192)

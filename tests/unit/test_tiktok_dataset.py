@@ -57,7 +57,7 @@ class TikTokDatasetTests(unittest.TestCase):
                 {name: stats.samples for name, stats in manifest.splits.items()},
             )
             self.assertEqual(
-                "official-split-causal-prefix-negative-v1",
+                "official-split-causal-prefix-negative",
                 manifest.metadata["split_protocol"],
             )
             self.assertEqual(3, manifest.id_offsets["item"])

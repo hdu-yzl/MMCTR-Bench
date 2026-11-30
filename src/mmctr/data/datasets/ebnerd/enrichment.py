@@ -16,7 +16,6 @@ from mmctr.data.manifest import DatasetManifest
 
 from .preprocessing import validate_ebnerd
 
-VERSION = "ebnerd-small-canonical-v3"
 # Hash categorical values into fixed, field-specific buckets.
 ARTICLE_GROUPS = (
     ("category", 32),
@@ -230,7 +229,7 @@ def enrich_ebnerd(source_dir, raw_dir, output_dir):
     if source == output or source in output.parents or output in source.parents:
         raise ContractError("enrichment source/output must be separate")
     parent = validate_ebnerd(source)
-    if parent.version not in ("ebnerd-small-canonical-v1", "ebnerd-small-canonical-v2"):
+    if any(key in parent.metadata for key in ("structured_features", "id_features")):
         raise ContractError("enrichment requires an unenriched parent")
     # Check raw source hashes against the parent manifest.
     for relative, expected in parent.metadata["source_sha256"].items():
@@ -310,7 +309,7 @@ def enrich_ebnerd(source_dir, raw_dir, output_dir):
                 print("Enriched", split, len(impression_ids), flush=True)
         metadata = dict(parent.metadata)
         metadata["structured_features"] = {
-            "protocol": "hashed-snapshot-fixed-history-residual-v1",
+            "protocol": "hashed-snapshot-fixed-history-residual",
             "parent_fingerprint": parent.fingerprint,
             "dimension": len(FEATURE_NAMES),
             "names": FEATURE_NAMES,
@@ -327,7 +326,7 @@ def enrich_ebnerd(source_dir, raw_dir, output_dir):
             p.relative_to(stage).as_posix(): sha256_file(p) for p in sorted(stage.rglob("*.npy"))
         }
         payload = parent.to_dict(include_fingerprint=False)
-        payload.update(version=VERSION, metadata=metadata)
+        payload.update(metadata=metadata)
         manifest = DatasetManifest(**payload)
         save_manifest(manifest, stage / "manifest.json")
         os.replace(str(stage), str(output))

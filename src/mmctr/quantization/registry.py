@@ -12,17 +12,11 @@ QUANTIZER_REGISTRY.register_many(
             "rq",
             "mmctr.quantization.residual",
             "ResidualQuantizer",
-            metadata={
-                "artifact_kind": "residual-quantizer",
-            },
         ),
         ComponentSpec(
             "psrq",
             "mmctr.quantization.psrq",
             "PSRQPretrainer",
-            metadata={
-                "artifact_kind": "progressive-semantic-residual-quantizer",
-            },
         ),
     ]
 )

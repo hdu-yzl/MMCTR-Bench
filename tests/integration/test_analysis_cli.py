@@ -54,7 +54,15 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
 
     def evaluate(self, loader, split, epoch=0):
         if split == "test":
-            assert list(output_root.rglob("frozen_selection.json"))
+            metadata_path = self.checkpoints.directory.parent / "run_metadata.json"
+            metadata = json.loads(metadata_path.read_text())
+            assert metadata["stage"] == "final_test"
+            if "selection_path" in metadata:
+                from pathlib import Path
+
+                assert Path(metadata["selection_path"]).is_file()
+            else:
+                assert metadata["selection"]["best_epoch"] == epoch
         return original_eval(self, loader, split, epoch)
 
     monkeypatch.setattr(TrainingEngine, "evaluate", evaluate)
@@ -88,7 +96,13 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
     assert report["protocol"]["family"] == family
     assert not list(output_root.rglob("*.pt"))
     assert report["comparison"]["auc_drop"] == -report["comparison"]["auc_delta"]
-    assert len(list(output_root.rglob("final_test_result.json"))) == 2
+    searches = 1 if family == "alignment" else 0
+    assert len(list(output_root.rglob("final_test_result.json"))) == searches
+    assert len(list(output_root.rglob("trial_history.json"))) == searches
+    assert len(list(output_root.rglob("frozen_selection.json"))) == searches
+    for arm in ("treatment", "control"):
+        assert report[arm]["selection"]
+    assert not list(output_root.rglob("runs/training"))
 
 
 @pytest.mark.parametrize("dataset", ["tiktok", "microlens"])
@@ -100,3 +114,89 @@ def test_cold_start_cli_rejects_excluded_datasets(dataset, tmp_path):
         main(["--model", "dnn", "--dataset", dataset, "--output-root", str(output)])
     assert error.value.code == 2
     assert not output.exists()
+
+
+def _fixed_args(tmp_path):
+    from mmctr.analysis.common import parser_for
+
+    _, catalog, _ = prepare_fixture(tmp_path)
+    config = tmp_path / "fixed.yaml"
+    config.write_text(
+        yaml.safe_dump(
+            {
+                "model": {
+                    "latent_dim": 4,
+                    "projection_dim": 8,
+                    "mlp_dims": [8],
+                    "dropout": 0.0,
+                    "batch_norm": False,
+                },
+                "training": {"max_epochs": 1, "early_stop_patience": 5, "batch_size": 4},
+            }
+        )
+    )
+    return parser_for("test").parse_args(
+        [
+            "--model",
+            "dnn",
+            "--dataset",
+            "tiktok",
+            "--dataset-config",
+            str(catalog),
+            "--config",
+            str(config),
+            "--cuda",
+            "-1",
+            "--output-root",
+            str(tmp_path / "results"),
+        ]
+    )
+
+
+def test_fixed_settings_keep_each_seed_and_independent_control(tmp_path, monkeypatch):
+    from mmctr.analysis.common import execute
+    from mmctr.experiments.tuning import ValidationOnlyTuner
+
+    def no_search(*args, **kwargs):
+        raise AssertionError("fixed settings invoked the tuner")
+
+    monkeypatch.setattr(ValidationOnlyTuner, "__init__", no_search)
+    args = _fixed_args(tmp_path)
+    roots = []
+    for seed in (17, 29):
+        args.seed = seed
+        root = execute(args, "fixed", [{}])
+        roots.append(root)
+        report = json.loads((root / "result.json").read_text())
+        assert report["protocol"]["seed"] == seed
+        for arm in ("treatment", "control"):
+            assert report[arm]["selection"]["seed"] == seed
+        assert report["treatment"]["run_dir"] != report["control"]["run_dir"]
+        assert report["treatment"]["metrics"] == report["control"]["metrics"]
+    assert roots[0] != roots[1]
+    assert len(list((tmp_path / "results").rglob("result.json"))) == 2
+
+
+@pytest.mark.parametrize("stage", ["attach", "evaluate"])
+def test_fixed_analysis_records_failures_at_run_and_experiment_level(tmp_path, stage):
+    from mmctr.analysis.common import execute
+
+    args = _fixed_args(tmp_path)
+
+    def fail(*args):
+        raise RuntimeError("injected failure")
+
+    with pytest.raises(RuntimeError, match="injected failure"):
+        execute(
+            args,
+            "fixed",
+            [{}],
+            attach=fail if stage == "attach" else None,
+            final_evaluator=fail if stage == "evaluate" else None,
+        )
+    root = tmp_path / "results"
+    status = json.loads(next(root.rglob("status.json")).read_text())
+    metadata = json.loads(next(root.rglob("run_metadata.json")).read_text())
+    assert status["status"] == metadata["status"] == "failed"
+    assert "injected failure" in status["error"]
+    assert not list(root.rglob("result.json"))

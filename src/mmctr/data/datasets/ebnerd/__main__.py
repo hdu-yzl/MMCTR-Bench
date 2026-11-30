@@ -38,11 +38,15 @@ def prepare_all(
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/ebnerd"))
-    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        help="Output directory; defaults to data/processed/ebnerd or a stage under --work-dir",
+    )
     parser.add_argument("--work-dir", type=Path, default=Path(".tmp/ebnerd-prepare"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--prepare", action="store_true", help="Build and verify canonical-v4 through all stages"
+        "--prepare", action="store_true", help="Build and verify the dataset through all stages"
     )
     parser.add_argument("--sequence-length", type=int, default=5)
     mode.add_argument("--verify-only", action="store_true")
@@ -63,9 +67,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not 0 <= args.sampling_seed < 2**32:
         parser.error("--sampling-seed must be in [0, 2**32)")
     if args.output_dir is None:
-        args.output_dir = Path("data/processed/ebnerd") / (
-            "canonical-v4" if args.prepare else "canonical-v1"
-        )
+        if args.prepare or args.verify_only or args.ids_from:
+            args.output_dir = Path("data/processed/ebnerd")
+        elif args.enrich_from:
+            args.output_dir = args.work_dir / "attributes"
+        elif args.sample_test_from:
+            args.output_dir = args.work_dir / "sampled"
+        else:
+            args.output_dir = args.work_dir / "impressions"
     if args.prepare:
         manifest = prepare_all(
             raw_dir=args.raw_dir,

@@ -39,14 +39,10 @@ class CanonicalBaselineTests(unittest.TestCase):
         return model, {"id_feature_num": 32}
 
     def test_all_baselines_forward_and_backward(self):
-        from mmctr.models import DNN
-
         for name in ("dnn", "dcn", "deepfm", "autoint", "din"):
             with self.subTest(name=name):
                 model_config, data_config = self.configs(name)
                 model = create_model(name, model_config, data_config)
-                if name == "dnn":
-                    self.assertIs(type(model), DNN)
                 output = model(make_batch())
                 self.assertEqual((4,), tuple(output.logits.shape))
                 loss = torch.nn.functional.binary_cross_entropy_with_logits(

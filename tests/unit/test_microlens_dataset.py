@@ -73,7 +73,7 @@ class MicroLensDatasetTests(unittest.TestCase):
             self.assertEqual(
                 10, sum(batch.batch_size for values in batches.values() for batch in values)
             )
-            self.assertEqual("named-npy-v1", manifest.storage_format)
+            self.assertEqual("named-npy", manifest.storage_format)
             saved_manifest = json.loads((output_dir / "manifest.json").read_text())
             self.assertEqual(manifest.fingerprint, saved_manifest["fingerprint"])
 

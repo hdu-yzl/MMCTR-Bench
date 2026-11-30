@@ -16,11 +16,9 @@ from .preparation import load_pretraining_config
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
-def train(dataset_name: str, cuda=None, use_local_data: bool = False) -> None:
+def train(dataset_name: str, cuda=None) -> None:
     dataset = dataset_name.lower()
-    training, data_config, config = load_pretraining_config(
-        PROJECT_ROOT, dataset, "psrq", use_local_data
-    )
+    training, data_config, config = load_pretraining_config(PROJECT_ROOT, dataset, "psrq")
     loader = get_data_loader(dataset, data_config, training.batch_size)
     raw_features = loader.get_multi_modal()
     modalities = tuple(name for name in data_config["use_mm_features"] if name != "id")
@@ -48,9 +46,8 @@ def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Fit canonical MMCTR PSRQ artifact")
     parser.add_argument("--dataset-name", default="antm2c")
     parser.add_argument("--cuda", type=int)
-    parser.add_argument("--use-local-data", action="store_true")
     arguments = parser.parse_args(argv)
-    train(arguments.dataset_name, arguments.cuda, arguments.use_local_data)
+    train(arguments.dataset_name, arguments.cuda)
 
 
 if __name__ == "__main__":

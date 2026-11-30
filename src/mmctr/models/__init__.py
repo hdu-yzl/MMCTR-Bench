@@ -42,23 +42,12 @@ _BASE_EXPORTS = {
     "HistoryCapability": ("mmctr.models.common.base", "HistoryCapability"),
 }
 
-_PRESET_EXPORTS = {
-    "EXECUTABLE_PIPELINE_MODELS",
-    "ModelPipelinePreset",
-    "default_pipeline_preset",
-    "model_pipeline_coverage",
-}
-
 
 def get_model(*args, **kwargs):
     return create_model(*args, **kwargs)
 
 
 def __getattr__(name):
-    if name in _PRESET_EXPORTS:
-        value = getattr(importlib.import_module("mmctr.models.common.presets"), name)
-        globals()[name] = value
-        return value
     if name in _BASE_EXPORTS:
         module_name, class_name = _BASE_EXPORTS[name]
         model_class = getattr(importlib.import_module(module_name), class_name)
@@ -73,15 +62,11 @@ def __getattr__(name):
     return model_class
 
 
-__all__ = (
-    [
-        "BaseSeqModel",
-        "HistoryCapability",
-        "available_models",
-        "create_model",
-        "create_model_from_artifacts",
-        "get_model",
-    ]
-    + sorted(_PRESET_EXPORTS)
-    + list(_MODEL_EXPORTS)
-)
+__all__ = [
+    "BaseSeqModel",
+    "HistoryCapability",
+    "available_models",
+    "create_model",
+    "create_model_from_artifacts",
+    "get_model",
+] + list(_MODEL_EXPORTS)

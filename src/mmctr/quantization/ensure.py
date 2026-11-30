@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import List, Mapping, Optional, Sequence
 from zipfile import BadZipFile
 
-from mmctr.config import load_model_config, load_yaml_mapping, runtime_defaults
+from mmctr.config import load_dataset_catalog, load_model_config, runtime_defaults
 from mmctr.data import available_datasets
 from mmctr.models import available_models
 
@@ -55,7 +55,6 @@ def ensure_quantizers(
     dataset: str,
     models: Sequence[str],
     cuda: int = 0,
-    use_local_data: bool = False,
     dry_run: bool = False,
 ) -> None:
     """Reuse valid artifacts; fit and revalidate only required missing/invalid ones.
@@ -72,12 +71,12 @@ def ensure_quantizers(
     required = [name for name in ("qarm", "psrq") if name in models]
     if not required:
         return
-    data = load_yaml_mapping(PROJECT_ROOT / "configs/datasets/catalog.yaml")[dataset]
+    data = load_dataset_catalog(
+        PROJECT_ROOT / "configs/datasets/catalog.yaml", dataset, project_root=PROJECT_ROOT
+    )[dataset]
     root = Path(runtime_defaults(PROJECT_ROOT)["quantization_artifact_dir"])
     parameters = {
-        model: load_model_config(
-            PROJECT_ROOT / "configs/models", dataset, model, data.get("fingerprint")
-        )["model"]
+        model: load_model_config(PROJECT_ROOT / "configs/models", dataset, model)["model"]
         for model in required
     }
 
@@ -101,8 +100,6 @@ def ensure_quantizers(
                 module = "mmctr.quantization.psrq_entrypoint"
                 options = ["--cuda", str(cuda)]
             command = [sys.executable, "-m", module, "--dataset-name", dataset, *options]
-            if use_local_data:
-                command.append("--use-local-data")
             print(
                 ("Would pretrain: " if dry_run else "Pretraining: ") + shlex.join(command),
                 flush=True,
@@ -133,7 +130,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--models", default="qarm,psrq")
     parser.add_argument("--cuda", type=int, default=0)
     parser.add_argument("--num-threads", type=int, default=8)
-    parser.add_argument("--use-local-data", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if args.num_threads < 1:
@@ -149,7 +145,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         dataset=args.dataset_name,
         models=args.models.split(","),
         cuda=args.cuda,
-        use_local_data=args.use_local_data,
         dry_run=args.dry_run,
     )
 

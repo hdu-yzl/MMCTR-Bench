@@ -1,6 +1,3 @@
-schema_version: 1
-dataset: tiktok
-model_name: psrq
 model:
   latent_dim: 128
   projection_dim: 128
@@ -42,7 +39,7 @@ selection:
     no_test_access_during_selection: true
   source: outputs/model-anomaly-audit/selection-tiktok-psrq.json
   sha256: 00be1a7d34cd55f140a7811dd549e3a1392ab2cd2f3a2fc6a7192ad6b9510b27
-data_fingerprint: a908bb25f28f899bf2cf21f81483ae67d2106adea582e0e5576a2e9cb1ff05bc
+data_fingerprint: 526cc8bb3446c70b18d15dd9ab9b9f8f396757f3aca731c40927fe53bd849545
 pretraining:
   lr: 0.001
   l2: 1.0e-07

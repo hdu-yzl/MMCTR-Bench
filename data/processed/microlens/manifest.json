@@ -4,7 +4,7 @@
     "image": 1024,
     "text": 768
   },
-  "fingerprint": "1e28692d5b7f5c722c6621f78533a1974eef9f9b64256a6a3e51e8a27889221f",
+  "fingerprint": "550d685e4894899bbb5b51de0d2c5b7872d21b41037e74fa3d0e81e9e14ef1d3",
   "id_offsets": {
     "item": 1000000,
     "user": 0
@@ -17,12 +17,11 @@
       "item_feature.parquet": "a63d8cbe090a79ee18bdb51a4146a4205339cb4b3b81bcae26035c17a322fc65",
       "train.parquet": "182fba831484d931e3943557cdd1b791861b2f921d0a7ff66bb34d492be7d5b1"
     },
-    "split_protocol": "deterministic-random-80-10-10-v1"
+    "split_protocol": "deterministic-random-80-10-10"
   },
   "name": "microlens",
   "oov_id": null,
   "padding_id": 0,
-  "schema_version": 1,
   "sequence_length": 5,
   "source_fingerprint": "d2e9e1a9d040d4bec05f2d3dfd0195592f5a3d5d5cd62a084488d0251cee0ba0",
   "splits": {
@@ -48,6 +47,5 @@
       "users": 309511
     }
   },
-  "storage_format": "named-npy-v1",
-  "version": "microlens-canonical-v1"
+  "storage_format": "named-npy"
 }

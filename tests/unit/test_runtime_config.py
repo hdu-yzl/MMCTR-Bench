@@ -7,6 +7,8 @@ import numpy as np
 import pytest
 import yaml
 
+from tests.fixtures.manifests import write_manifest
+
 from mmctr.config import (
     load_model_config,
     load_yaml_mapping,
@@ -18,8 +20,7 @@ from mmctr.config import (
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_every_model_resolves_without_shared_training_file():
-    assert not (ROOT / "configs/training").exists()
+def test_every_model_configuration_resolves():
     for path in (ROOT / "configs/models").glob("*/*.yaml"):
         payload = load_model_config(ROOT / "configs/models", path.parent.name, path.stem)
         resolved = resolve_training_config(payload["training"], ROOT)
@@ -53,6 +54,7 @@ def test_psrq_entrypoint_uses_pretraining_not_ctr_parameters(tmp_path, monkeypat
     model_path.parent.mkdir(parents=True)
     model_path.write_text(yaml.safe_dump(parameters))
     dataset = load_yaml_mapping(ROOT / "configs/datasets/catalog.yaml")["tiktok"]
+    write_manifest(tmp_path / dataset["data_dir"])
     dataset["use_mm_features"] = ["id", "text"]
     catalog = tmp_path / "configs/datasets/catalog.yaml"
     catalog.parent.mkdir(parents=True)

@@ -10,7 +10,7 @@
     "text": 768,
     "time_context": 768
   },
-  "fingerprint": "ece3afcc876853caadd4e277421c938a59426e2e003577b1fd02b90e2d3b2aca",
+  "fingerprint": "74c493680eb2d72300c84e1ad700a6a298ceb1da743b92dae021e6dfa92d90ad",
   "id_offsets": {
     "item": 67624,
     "user": 0
@@ -96,7 +96,6 @@
   "name": "antm2c",
   "oov_id": null,
   "padding_id": 0,
-  "schema_version": 1,
   "sequence_length": 5,
   "source_fingerprint": "816fb3949e28670150e1eb7799783d942e75ce76b8a08056e1196e7067ce49c6",
   "splits": {
@@ -122,6 +121,5 @@
       "users": 65107
     }
   },
-  "storage_format": "sharded-named-npy-v1",
-  "version": "antm2c-canonical-v1"
+  "storage_format": "sharded-named-npy"
 }

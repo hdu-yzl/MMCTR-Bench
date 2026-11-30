@@ -23,7 +23,6 @@ def test_single_model_dry_run_validates_and_prints_the_canonical_command() -> No
             "outputs/one-click-test",
             "--num-threads",
             "4",
-            "--use-local-data",
             "--dry-run",
         ],
         cwd="/tmp",
@@ -39,7 +38,6 @@ def test_single_model_dry_run_validates_and_prints_the_canonical_command() -> No
     assert "--cuda 3" in result.stdout
     assert "--output-root outputs/one-click-test" in result.stdout
     assert "--num-threads 4" in result.stdout
-    assert "--use-local-data" in result.stdout
 
 
 def test_all_models_dry_run_includes_quantized_models_and_round_robins_gpus() -> None:
@@ -79,7 +77,6 @@ def test_quantizer_pretraining_dry_run_prints_rq_then_psrq() -> None:
             "5",
             "--python",
             sys.executable,
-            "--use-local-data",
             "--dry-run",
         ],
         cwd="/tmp",
@@ -96,7 +93,6 @@ def test_quantizer_pretraining_dry_run_prints_rq_then_psrq() -> None:
     assert "-m mmctr.quantization.psrq_entrypoint" in commands[1]
     assert "--dataset-name tiktok" in commands[1]
     assert "--cuda 5" in commands[1]
-    assert all("--use-local-data" in line for line in commands)
 
 
 def test_all_models_rejects_duplicate_gpu_workers() -> None:
@@ -159,7 +155,6 @@ def test_batch_prepares_before_training_and_aborts_on_pretraining_failure(
             "qarm,psrq",
             "--python",
             str(interpreter),
-            "--use-local-data",
         ],
         capture_output=True,
         text=True,
@@ -168,7 +163,6 @@ def test_batch_prepares_before_training_and_aborts_on_pretraining_failure(
     events = (tmp_path / "events").read_text().splitlines()
     assert events[0].startswith("prepare ")
     assert "--models qarm,psrq --cuda 2" in events[0]
-    assert "--use-local-data" in events[0]
     assert result.returncode == pretraining_status, result.stderr
     if pretraining_status:
         assert len(events) == 1
@@ -178,7 +172,7 @@ def test_batch_prepares_before_training_and_aborts_on_pretraining_failure(
         assert any("--model-name psrq --cuda 3" in line for line in events[1:])
 
 
-def test_trainer_seed_reaches_initialization_and_run_artifacts(tmp_path):
+def test_trainer_seed_reaches_initialization_and_run_artifacts(tmp_path, monkeypatch):
     import json
     from unittest.mock import patch
 
@@ -197,6 +191,11 @@ def test_trainer_seed_reaches_initialization_and_run_artifacts(tmp_path):
         def forward(self, batch: Batch):
             return ModelOutput(self.linear(batch.item_features["score"]))
 
+    monkeypatch.setenv("MMCTR_TIKTOK_DATA_DIR", str(tmp_path))
+    (tmp_path / "manifest.json").write_bytes(
+        (PROJECT_ROOT / "data/processed/tiktok/manifest.json").read_bytes()
+    )
+    monkeypatch.setenv("MMCTR_OUTPUT_ROOT", str(tmp_path / "environment-runs"))
     initial_weights = []
     for seed in (2025, 2025, 2026):
         with patch("mmctr.training.entrypoint.get_data_loader", return_value=TinyLoader()), patch(
@@ -207,8 +206,9 @@ def test_trainer_seed_reaches_initialization_and_run_artifacts(tmp_path):
                 model_name="dnn",
                 cuda=-1,
                 seed=seed,
-                output_root=str(tmp_path),
             )
+        assert trainer.data_config["tiktok"]["data_dir"] == str(tmp_path)
+        assert (tmp_path / "environment-runs") in trainer.run_context.root_dir.parents
         initial_weights.append(trainer.model.linear.weight.detach().clone())
         resolved = load_yaml_mapping(trainer.run_context.resolved_config_path)
         assert resolved["train"]["seed"] == seed

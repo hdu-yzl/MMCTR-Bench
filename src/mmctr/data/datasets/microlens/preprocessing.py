@@ -1,4 +1,4 @@
-"""Build a versioned canonical MicroLens dataset from the public parquet files."""
+"""Build a canonical MicroLens dataset from the public parquet files."""
 
 import os
 import tempfile
@@ -18,7 +18,6 @@ from mmctr.data.datasets.arrays import (
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
 
-MICROLENS_VERSION = "microlens-canonical-v1"
 ITEM_ID_OFFSET = 1_000_000
 SPLIT_NAMES = ("train", "val", "test")
 
@@ -223,7 +222,7 @@ def prepare_microlens(
         manifest = load_manifest(manifest_path)
         expected = {
             "seed": int(seed),
-            "split_protocol": "deterministic-random-80-10-10-v1",
+            "split_protocol": "deterministic-random-80-10-10",
         }
         if (
             manifest.source_fingerprint != fingerprint
@@ -250,8 +249,7 @@ def prepare_microlens(
         )
         manifest = DatasetManifest(
             name="microlens",
-            version=MICROLENS_VERSION,
-            storage_format="named-npy-v1",
+            storage_format="named-npy",
             sequence_length=int(sequence_length),
             padding_id=0,
             id_offsets={"user": 0, "item": ITEM_ID_OFFSET},
@@ -260,7 +258,7 @@ def prepare_microlens(
             source_fingerprint=fingerprint,
             metadata={
                 "seed": int(seed),
-                "split_protocol": "deterministic-random-80-10-10-v1",
+                "split_protocol": "deterministic-random-80-10-10",
                 "source_sha256": dict(source_digests),
                 "raw_item_id_min": 1,
                 "raw_item_id_max": item_count,
@@ -271,4 +269,4 @@ def prepare_microlens(
     return manifest
 
 
-__all__ = ["MICROLENS_VERSION", "prepare_microlens"]
+__all__ = ["prepare_microlens"]

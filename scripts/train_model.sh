@@ -14,7 +14,6 @@ Options:
   --python PATH        Python interpreter (default: MMCTR_PYTHON or active environment)
   --output-root PATH   Run output root (default: outputs)
   --num-threads N      CPU thread count passed to mmctr (default: 8)
-  --use-local-data     Read ignored configs/local/paths.yaml
   --dry-run            Validate and print the command without training
   -h, --help           Show this help
 EOF

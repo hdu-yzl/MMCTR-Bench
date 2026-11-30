@@ -25,12 +25,9 @@ Prepare dataset-matched quantizers before using QARM or PSRQ.
 ## Settings
 
 Use `--dataset`, `--seed`, `--cuda` (`-1` for CPU), and `--dry-run`; `--help` lists all options.
-Runs read `configs/models/<dataset>/<model>.yaml`; override settings with [analysis.example.yaml](../../../configs/experiments/analysis.example.yaml), or select another parameter root with `--model-config-dir` and dataset catalog with `--dataset-config`.
-
-```bash
-"$MMCTR_PYTHON" -m mmctr.analysis.alignment.run --model dmf --method cosine \
-  --config configs/experiments/analysis.example.yaml --cuda 0 --dry-run
-```
+Runs read `configs/models/<dataset>/<model>.yaml`. Select another parameter root with
+`--model-config-dir` or dataset catalog with `--dataset-config`.
+For per-run overrides, `--config` accepts a YAML file containing `model` and/or `training` mappings.
 
 ## Selection and outputs
 
@@ -38,6 +35,8 @@ Freeze baseline settings with the regular tuner first: alignment selects only it
 Paired runs train their controls independently with the same seed and budget; test results never select parameters, and selected weights stay in memory.
 
 Results are saved to `outputs/analysis/<family>/<dataset>/<model>/<run-id>/`; existing run IDs cannot be overwritten.
+Each arm stores its run files directly under `treatment/<run-id>/` or `control/<run-id>/`. Fixed settings use one training run per arm; only searches create trial histories and frozen-selection files. The final report includes each arm’s validation selection and metrics.
+
 `protocol.json` records settings and source/data fingerprints; `result.json` and `result.csv` contain metrics and comparisons, and `status.json` records completion or failure.
 
 | Result field | Meaning |

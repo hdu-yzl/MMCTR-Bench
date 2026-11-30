@@ -1,4 +1,4 @@
-"""Versioned, impression-preserving EB-NeRD conversion with causal fixed histories."""
+"""Impression-preserving EB-NeRD conversion with causal fixed histories."""
 
 import os
 import tempfile
@@ -18,8 +18,7 @@ from mmctr.data.datasets.arrays import (
 )
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
-VERSION = "ebnerd-small-canonical-v1"
-PROTOCOL = "official-train-time-90-10-official-validation-as-local-test-v1"
+PROTOCOL = "official-train-time-90-10-official-validation-as-local-test"
 EMBEDDINGS = {
     "text": (
         "artifacts/google_bert_base_multilingual_cased/bert_base_multilingual_cased.parquet",
@@ -215,12 +214,7 @@ def validate_ebnerd(output_dir: Path) -> DatasetManifest:
     """Verify all generated files against the manifest's closed set of SHA-256 hashes."""
     root = Path(output_dir)
     manifest = load_manifest(root / "manifest.json")
-    if manifest.name != "ebnerd" or manifest.version not in (
-        VERSION,
-        "ebnerd-small-canonical-v2",
-        "ebnerd-small-canonical-v3",
-        "ebnerd-small-canonical-v4",
-    ):
+    if manifest.name != "ebnerd" or manifest.storage_format != "named-npy":
         raise ContractError("not a supported EB-NeRD manifest")
     hashes = manifest.metadata.get("output_sha256")
     if not isinstance(hashes, dict) or not hashes:
@@ -240,13 +234,11 @@ def dataset_config(manifest: DatasetManifest, data_dir: Path) -> Dict[str, Any]:
     return {
         "name": "ebnerd",
         "data_dir": str(data_dir),
-        "version": manifest.version,
         "storage_format": manifest.storage_format,
         "fingerprint": manifest.fingerprint,
         "padding_id": 0,
         "id_offsets": dict(manifest.id_offsets),
         "id_feature_num": manifest.metadata["max_encoded_id"],
-        "multimodel_num": 2,
         "mm_dims": dims,
         "mm_seq_dims": dims,
         **({"id_embedding_dim": 16} if "id_features" in manifest.metadata else {}),
@@ -262,13 +254,10 @@ def dataset_config(manifest: DatasetManifest, data_dir: Path) -> Dict[str, Any]:
         "user_features_dim": {"id": 0},
         "use_mm_features": ["id", "image", "text"],
         "use_mm_seq_features": ["id", "image", "text"],
-        "use_seq": True,
-        "use_mm_rq": False,
-        "using_local_data": False,
         **(
             {
                 "structured_feature_dim": manifest.metadata["structured_features"]["dimension"],
-                "structured_feature_protocol": "residual-mlp-v1",
+                "structured_feature_protocol": "residual-mlp",
             }
             if "structured_features" in manifest.metadata and "id_features" not in manifest.metadata
             else {}
@@ -359,8 +348,7 @@ def prepare_ebnerd(raw_dir: Path, output_dir: Path, sequence_length: int = 5) ->
         }
         manifest = DatasetManifest(
             name="ebnerd",
-            version=VERSION,
-            storage_format="named-npy-v1",
+            storage_format="named-npy",
             sequence_length=sequence_length,
             padding_id=0,
             id_offsets={"user": 1, "item": offset},
@@ -370,7 +358,7 @@ def prepare_ebnerd(raw_dir: Path, output_dir: Path, sequence_length: int = 5) ->
             metadata={
                 "split_protocol": PROTOCOL,
                 "validation_cutoff_us": cutoff,
-                "history_protocol": "official-fixed-before-source-split-left-pad-last-L-v1",
+                "history_protocol": "official-fixed-before-source-split-left-pad-last-L",
                 "candidate_protocol": "all-inview-official-click-binary-no-negative-sampling",
                 "missing_modality_policy": "zero-vector-with-explicit-presence-mask",
                 "missing_modality_items": missing,

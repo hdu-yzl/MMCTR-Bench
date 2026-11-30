@@ -79,7 +79,7 @@ class NamedArrayDatasetLoader:
         self.manifest = load_manifest(manifest_path)
         if self.manifest.name != self.dataset_name:
             raise ContractError("dataset manifest name does not match loader")
-        if self.manifest.storage_format != "named-npy-v1":
+        if self.manifest.storage_format != "named-npy":
             raise ContractError("unsupported canonical dataset storage format")
         self._item_ids = np.load(self.root / "item_features" / "item_ids.npy", mmap_mode="r")
         self._modalities = {
@@ -167,7 +167,6 @@ class NamedArrayDatasetLoader:
                 labels=labels,
                 metadata={
                     "dataset": self.dataset_name,
-                    "dataset_version": self.manifest.version,
                     "dataset_fingerprint": self.manifest.fingerprint,
                     "split": canonical_split,
                     "batch_index": batch_index,

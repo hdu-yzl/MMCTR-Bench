@@ -221,6 +221,7 @@ def create_run_context(
     entropy: Optional[str] = None,
     repository_root: Optional[PathLike] = None,
     metadata: Optional[Mapping[str, Any]] = None,
+    run_parent: Optional[PathLike] = None,
 ) -> RunContext:
     """Claim a unique run directory and atomically write each provenance file.
 
@@ -235,19 +236,17 @@ def create_run_context(
     config_hash = config_fingerprint(resolved_config)
     timestamp = _as_utc(now)
     entropy_component = _safe_component(entropy or uuid.uuid4().hex[:8], "entropy")
-    run_id = "{}-{}-{}".format(
-        timestamp.strftime("%Y%m%dT%H%M%S%fZ"),
-        config_hash,
-        entropy_component,
-    )
+    run_id = "{}-{}".format(timestamp.strftime("%Y%m%d-%H%M%S"), entropy_component)
 
-    root_dir = (
-        Path(output_root).expanduser().resolve()
+    parent = (
+        Path(run_parent).expanduser().resolve()
+        if run_parent is not None
+        else Path(output_root).expanduser().resolve()
         / experiment_component
         / dataset_component
         / model_component
-        / run_id
     )
+    root_dir = parent / run_id
     root_dir.mkdir(parents=True, exist_ok=False)
     checkpoints_dir = root_dir / "checkpoints"
     checkpoints_dir.mkdir()

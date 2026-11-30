@@ -16,13 +16,6 @@ class EBNeRDLoader(NamedArrayDatasetLoader):
 
     def __init__(self, data_config: Mapping[str, Any], batch_size: int) -> None:
         super().__init__(data_config, batch_size)
-        if self.manifest.version not in (
-            "ebnerd-small-canonical-v1",
-            "ebnerd-small-canonical-v2",
-            "ebnerd-small-canonical-v3",
-            "ebnerd-small-canonical-v4",
-        ):
-            raise ContractError("unsupported EB-NeRD dataset version")
         for key, expected in (
             ("fingerprint", self.manifest.fingerprint),
             ("seq_len", self.manifest.sequence_length),

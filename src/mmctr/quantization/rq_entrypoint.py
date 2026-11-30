@@ -18,13 +18,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 def train(
     dataset_name: str,
-    use_local_data: bool = False,
     modalities: Optional[Sequence[str]] = None,
 ) -> None:
     dataset = dataset_name.lower()
-    training, data_config, config = load_pretraining_config(
-        PROJECT_ROOT, dataset, "rq", use_local_data
-    )
+    training, data_config, config = load_pretraining_config(PROJECT_ROOT, dataset, "rq")
     available = tuple(name for name in data_config["use_mm_features"] if name != "id")
     modalities = available if modalities is None else tuple(modalities)
     if not modalities or set(modalities) - set(available):
@@ -52,10 +49,9 @@ def train(
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Fit canonical MMCTR RQ artifacts")
     parser.add_argument("--dataset-name", default="antm2c")
-    parser.add_argument("--use-local-data", action="store_true")
     parser.add_argument("--modalities", nargs="+", help="Fit only these modality artifacts")
     arguments = parser.parse_args(argv)
-    train(arguments.dataset_name, arguments.use_local_data, arguments.modalities)
+    train(arguments.dataset_name, modalities=arguments.modalities)
 
 
 if __name__ == "__main__":

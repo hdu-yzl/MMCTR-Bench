@@ -12,138 +12,88 @@ MODEL_REGISTRY.register_many(
             "dnn",
             "mmctr.models.baseline.dnn",
             "DNN",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "dnn_mm",
             "mmctr.models.mm_models.dnn_mm",
             "DNN_mm",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "dnn_mm_seq",
             "mmctr.models.mm_models.dnn_mm_seq",
             "DNN_mm_seq",
             aliases=("dnn_seq",),
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "dcn",
             "mmctr.models.baseline.dcn",
             "DCN",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "deepfm",
             "mmctr.models.baseline.deepfm",
             "DeepFM",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "din",
             "mmctr.models.baseline.din",
             "DIN",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "autoint",
             "mmctr.models.baseline.autoint",
             "AutoInt",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "lmf",
             "mmctr.models.mm_models.lmf",
             "LMF",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "diff_msin",
             "mmctr.models.mm_models.diff_msin",
             "Diff_MSIN",
-            metadata={
-                "history": "sequence_tokens",
-                "forward_uses_labels": True,
-            },
         ),
         ComponentSpec(
             "marn",
             "mmctr.models.mm_models.marn",
             "MARN",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "mtfn",
             "mmctr.models.mm_models.mtfn",
             "MTFN",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "dmf",
             "mmctr.models.mm_models.dmf",
             "DMF",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "simcen",
             "mmctr.models.mm_models.simcen",
             "SimCEN",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "naml",
             "mmctr.models.mm_models.naml",
             "NAML",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "make",
             "mmctr.models.mm_models.make",
             "MAKE",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "em3",
             "mmctr.models.mm_models.em3",
             "EM3",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "gmmf",
             "mmctr.models.mm_models.gmmf",
             "GMMF",
             metadata={
-                "history": "sequence_tokens",
                 "alternating_optimization": "gmmf_gan",
             },
         ),
@@ -152,7 +102,6 @@ MODEL_REGISTRY.register_many(
             "mmctr.models.mm_models.qarm",
             "QARM",
             metadata={
-                "history": "sequence_tokens",
                 "quantization_artifacts": "rq_per_modality",
             },
         ),
@@ -162,7 +111,6 @@ MODEL_REGISTRY.register_many(
             "MCCA",
             aliases=("mcca",),
             metadata={
-                "history": "sequence_tokens",
                 "quantization_artifacts": "psrq",
             },
         ),
@@ -170,34 +118,21 @@ MODEL_REGISTRY.register_many(
             "mb",
             "mmctr.models.mm_models.mb",
             "MB",
-            metadata={
-                "history": "pooled",
-                "forward_uses_labels": True,
-            },
         ),
         ComponentSpec(
             "pamd",
             "mmctr.models.mm_models.pamd",
             "PAMD",
-            metadata={
-                "history": "pooled",
-            },
         ),
         ComponentSpec(
             "mmmlp",
             "mmctr.models.mm_models.mmmlp",
             "MMMLP",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
         ComponentSpec(
             "m3srec",
             "mmctr.models.mm_models.m3srec",
             "M3SRec",
-            metadata={
-                "history": "sequence_tokens",
-            },
         ),
     ]
 )

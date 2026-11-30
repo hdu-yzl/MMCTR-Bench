@@ -31,7 +31,6 @@ env/
 /REFACTORING_PLAN.md
 /MMCTR_Benchmark.pdf
 /MMCTR_Benchmark*.pdf
-/docs/MMCTR_Benchmark*.pdf
 .codex/
 .agents/
 *.swp
@@ -47,19 +46,14 @@ Desktop.ini
 .env
 .env.*
 !.env.example
-configs/local/**
-!configs/local/
-!configs/local/paths.example.yaml
 
-# Private and generated datasets; keep documentation and manifests
-data/raw/**
-!data/raw/**/
-!data/raw/**/README.md
-!data/raw/**/manifest.*
+# Private and generated datasets; publish only the current public manifests
+data/raw/
 data/processed/**
-!data/processed/**/
-!data/processed/**/README.md
-!data/processed/**/manifest.*
+!data/processed/*/
+!data/processed/antm2c/manifest.json
+!data/processed/microlens/manifest.json
+!data/processed/tiktok/manifest.json
 
 # Experiment, tuning, log, checkpoint, and generated report output
 outputs/**
@@ -78,11 +72,6 @@ ray_results/
 # Local experiment drivers and development reports
 /local/archive/
 /scripts/run_ebnerd_id16*_once.py
-/docs/*_history.yaml
-/docs/paper_consistency_review.md
-/docs/data/antm2c-format-benchmark.json
-# EB-NeRD manifests include fitted vocabularies; regenerate them with the data.
-/data/processed/ebnerd/**/manifest.json
 
 # Temporary files
 .cache/
@@ -92,7 +81,5 @@ downloads/
 *.temp
 ~$*
 
-# Local manuscript audits and development conclusions
-/docs/paper-final-consistency-audit.md
-/docs/project-simplification-audit.md
-/docs/cold-start-positive-support.md
+# Local documentation, progress and audits
+/docs/

@@ -24,7 +24,6 @@ from .enrichment import (
 )
 from .preprocessing import validate_ebnerd
 
-VERSION = "ebnerd-small-canonical-v4"
 BAG_WIDTH = 16
 ARTICLE_CATS = [n for n, _ in ARTICLE_GROUPS]
 CONTEXT_CATS = ["device_type", "gender", "postcode", "hour", "weekday"]
@@ -198,7 +197,7 @@ def prepare_id_features(source_dir: Path, raw_dir: Path, output_dir: Path) -> Da
     ):
         raise ContractError("ID feature source/output must be separate")
     parent = validate_ebnerd(source_path)
-    if parent.version != "ebnerd-small-canonical-v3":
+    if not parent.metadata.get("structured_features") or "id_features" in parent.metadata:
         raise ContractError("ID conversion requires the enriched attribute dataset")
     for name, digest in parent.metadata["source_sha256"].items():
         if sha256_file(raw_path / name) != digest:
@@ -283,7 +282,7 @@ def prepare_id_features(source_dir: Path, raw_dir: Path, output_dir: Path) -> Da
         metadata["base_max_encoded_id"] = metadata["max_encoded_id"]
         metadata["max_encoded_id"] = next_feature_id - 1
         metadata["id_features"] = {
-            "protocol": "field-buckets-shared-embedding-v1",
+            "protocol": "field-buckets-shared-embedding",
             "fields": fields,
             "vocabularies": vocabularies,
             "numeric_edges": EDGES,
@@ -299,7 +298,7 @@ def prepare_id_features(source_dir: Path, raw_dir: Path, output_dir: Path) -> Da
             for array_path in sorted(staging_dir.rglob("*.npy"))
         }
         payload = parent.to_dict(include_fingerprint=False)
-        payload.update(version=VERSION, metadata=metadata)
+        payload.update(metadata=metadata)
         manifest = DatasetManifest(**payload)
         save_manifest(manifest, staging_dir / "manifest.json")
         os.replace(str(staging_dir), str(output_path))

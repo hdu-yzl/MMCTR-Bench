@@ -5,7 +5,7 @@
     "image": 128,
     "text": 768
   },
-  "fingerprint": "a908bb25f28f899bf2cf21f81483ae67d2106adea582e0e5576a2e9cb1ff05bc",
+  "fingerprint": "526cc8bb3446c70b18d15dd9ab9b9f8f396757f3aca731c40927fe53bd849545",
   "id_offsets": {
     "item": 9320,
     "user": 1
@@ -25,12 +25,11 @@
       "train.json": "e6cdc923bdf8a2500d7296ed04ed730a0a2a440cd6f5e8cf0b0a8a563cee06bd",
       "val.json": "66c2f328e9095a245ba52cbd99b0ee5d83f7b3ec37c22d5c14db5b7ba0e76d59"
     },
-    "split_protocol": "official-split-causal-prefix-negative-v1"
+    "split_protocol": "official-split-causal-prefix-negative"
   },
   "name": "tiktok",
   "oov_id": null,
   "padding_id": 0,
-  "schema_version": 1,
   "sequence_length": 5,
   "source_fingerprint": "7d91ae29ad08fe6fa41a9894caaf075a8e91ca8b25e544c8a1e0333a0d703854",
   "splits": {
@@ -56,6 +55,5 @@
       "users": 3051
     }
   },
-  "storage_format": "named-npy-v1",
-  "version": "tiktok-canonical-v1"
+  "storage_format": "named-npy"
 }

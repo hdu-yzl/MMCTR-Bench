@@ -7,7 +7,7 @@ import torch
 
 from mmctr.core import Batch, ContractError
 from mmctr.models.common.base import BaseSeqModel, HistoryCapability
-from mmctr.models.common.registry import create_model, model_spec
+from mmctr.models.common.registry import create_model
 from mmctr.training import (
     AlternatingPhase,
     CheckpointManager,
@@ -251,12 +251,6 @@ class CanonicalGMMFTests(unittest.TestCase):
         objective = output.logits.sum() + output.auxiliary_loss()
         objective.backward()
         self.assertTrue(any(parameter.grad is not None for parameter in model.parameters()))
-
-    def test_registry_uses_canonical_gmmf(self):
-        specification = model_spec("gmmf")
-
-        self.assertEqual("mmctr.models.mm_models.gmmf", specification.module)
-        self.assertEqual("gmmf_gan", specification.metadata["alternating_optimization"])
 
 
 if __name__ == "__main__":

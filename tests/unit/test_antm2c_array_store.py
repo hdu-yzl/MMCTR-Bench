@@ -39,8 +39,7 @@ class AntM2CArrayStoreTests(unittest.TestCase):
         )
         manifest = DatasetManifest(
             name="antm2c",
-            version="fixture-v1",
-            storage_format="named-npy-candidate-v1",
+            storage_format="named-npy-candidate",
             sequence_length=2,
             padding_id=0,
             id_offsets={"user": 0, "item": 10},
@@ -91,8 +90,7 @@ class AntM2CArrayStoreTests(unittest.TestCase):
         )
         manifest = DatasetManifest(
             name="antm2c",
-            version="fixture-v1",
-            storage_format="named-npy-candidate-v1",
+            storage_format="named-npy-candidate",
             sequence_length=2,
             padding_id=0,
             id_offsets={"user": 0, "item": 10},

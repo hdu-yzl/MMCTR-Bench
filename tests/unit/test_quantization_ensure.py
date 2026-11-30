@@ -12,12 +12,14 @@ from mmctr.quantization import psrq_entrypoint, rq_entrypoint
 from mmctr.quantization.artifacts import load_quantization_artifact, save_quantization_artifact
 from mmctr.quantization.psrq import PSRQPretrainer
 from tests.unit.test_canonical_quantization import configs
+from tests.fixtures.manifests import write_manifest
 
 
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     config, data = configs()
     data.update(name="tiktok", data_dir="data")
+    write_manifest(tmp_path / "data")
     catalog = tmp_path / "configs/datasets/catalog.yaml"
     catalog.parent.mkdir(parents=True)
     catalog.write_text(yaml.safe_dump({"tiktok": data}))
@@ -103,10 +105,10 @@ def test_dry_run_and_non_quantized_selection_never_fit_or_write(project, capsys)
     root, _, _, calls = project
     ensure.ensure_quantizers("tiktok", ["dnn"])
     assert not root.exists()
-    ensure.ensure_quantizers("tiktok", ["psrq"], cuda=3, use_local_data=True, dry_run=True)
+    ensure.ensure_quantizers("tiktok", ["psrq"], cuda=3, dry_run=True)
     assert not calls and not root.exists()
     output = capsys.readouterr().out
-    assert "--cuda 3 --use-local-data" in output
+    assert "--cuda 3" in output
     assert "rq_entrypoint" not in output.replace("psrq_entrypoint", "")
 
 
@@ -145,3 +147,17 @@ def test_qarm_config_mismatch_fails_before_expensive_pretraining(project):
     with pytest.raises(ValueError, match="QARM and RQ n_levels must match"):
         ensure.ensure_quantizers("tiktok", ["qarm"])
     assert not calls
+
+
+def test_saved_parameter_provenance_does_not_block_quantizer_reuse(project):
+    root, _, _, calls = project
+    ensure.ensure_quantizers("tiktok", ["qarm", "psrq"], cuda=-1)
+    before = {path: path.read_bytes() for path in root.rglob("*.npz")}
+    for model in ("qarm", "psrq"):
+        path = ensure.PROJECT_ROOT / "configs/models/tiktok" / (model + ".yaml")
+        payload = load_yaml_mapping(path)
+        payload["data_fingerprint"] = "previous-selection-data"
+        path.write_text(yaml.safe_dump(payload))
+    ensure.ensure_quantizers("tiktok", ["qarm", "psrq"], cuda=-1)
+    assert len(calls) == 2
+    assert all(path.read_bytes() == contents for path, contents in before.items())

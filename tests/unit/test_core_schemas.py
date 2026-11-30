@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -34,6 +35,42 @@ class BatchContractTests(unittest.TestCase):
         )
         moved = contextual.to("cpu")
         self.assertEqual((2, 3), tuple(moved.context_features["query_text"].shape))
+
+    def test_device_transfer_preserves_validated_structure(self):
+        batch = self.make_batch()
+        with patch.object(Batch, "__post_init__", side_effect=AssertionError("revalidated")):
+            moved = batch.to("cpu", non_blocking=True)
+        self.assertIsNot(moved, batch)
+        self.assertEqual(moved.metadata, batch.metadata)
+        self.assertIsNot(moved.item_features, batch.item_features)
+        for name in ("user_features", "item_features", "history_features", "context_features"):
+            for key, value in getattr(batch, name).items():
+                torch.testing.assert_close(getattr(moved, name)[key], value)
+        with self.assertRaises(TypeError):
+            moved.item_features["id"] = torch.zeros(2, 1, dtype=torch.long)
+        self.assertEqual(moved.labels.dtype, torch.float32)
+        self.assertEqual(moved.history_mask.dtype, torch.bool)
+
+    def test_device_transfer_handles_one_row_and_empty_history(self):
+        batch = Batch(
+            user_features={},
+            item_features={"id": torch.ones(1, 1, dtype=torch.long)},
+            history_features={"id": torch.empty(1, 0, dtype=torch.long)},
+            history_mask=torch.empty(1, 0, dtype=torch.bool),
+            labels=torch.ones(1),
+        )
+        moved = batch.to("cpu")
+        self.assertEqual((moved.batch_size, moved.sequence_length), (1, 0))
+
+    def test_new_batch_still_rejects_inconsistent_dimensions(self):
+        with self.assertRaisesRegex(ContractError, "batch size"):
+            Batch(
+                user_features={},
+                item_features={"id": torch.ones(2, 1, dtype=torch.long)},
+                history_features={"id": torch.ones(1, 3, dtype=torch.long)},
+                history_mask=torch.ones(1, 3, dtype=torch.bool),
+                labels=torch.ones(1),
+            )
 
     def test_rejects_wrong_mask_dtype(self):
         with self.assertRaisesRegex(ContractError, "torch.bool"):

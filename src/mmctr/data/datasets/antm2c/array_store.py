@@ -322,7 +322,6 @@ class AntM2CArrayLoader:
                 context_features=context_features,
                 metadata={
                     "dataset": self.dataset_name,
-                    "dataset_version": self.manifest.version,
                     "dataset_fingerprint": self.manifest.fingerprint,
                     "split": split,
                     "event_ids": table.event_ids[start:stop],

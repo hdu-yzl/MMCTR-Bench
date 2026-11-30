@@ -28,7 +28,7 @@ def _field_arrays(root, split, field):
     layout_path = root / "layout.json"
     if layout_path.exists():
         layout = json.loads(layout_path.read_text())
-        if layout.get("storage_format") == "sharded-named-npy-v1":
+        if layout.get("storage_format") == "sharded-named-npy":
             name = {
                 "user_ids": "user_index",
                 "item_ids": "item_index",

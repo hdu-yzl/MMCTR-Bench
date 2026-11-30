@@ -10,12 +10,9 @@ def runtime_defaults(project_root: PathLike) -> Dict[str, Any]:
     """Resolve conventional runtime locations; callers can override run arguments."""
     root = Path(project_root).expanduser().resolve()
     return {
-        "checkpoint_dir": str(root / "outputs/checkpoints"),
         "quantization_artifact_dir": str(root / "outputs/quantization/artifacts"),
         "output_root": str(root / "outputs"),
         "cuda": 1,
-        "log_dir": str(root / "outputs/logs"),
-        "log_interval": 1000,
         "seed": 2025,
     }
 

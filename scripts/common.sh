@@ -5,9 +5,8 @@ gpu="0"
 python_bin="${MMCTR_PYTHON:-}"
 output_root="${MMCTR_OUTPUT_ROOT:-outputs}"
 num_threads="${MMCTR_NUM_THREADS:-8}"
-use_local_data="${MMCTR_USE_LOCAL_DATA:-0}"
 dry_run=0
-common_options="--dataset --python --num-threads --use-local-data --dry-run -h --help"
+common_options="--dataset --python --num-threads --dry-run -h --help"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 2; }
 
@@ -26,7 +25,6 @@ common_option() {
         --num-threads) num_threads="$2" ;;
       esac
       consumed=2 ;;
-    --use-local-data) use_local_data=1 ;;
     --dry-run) dry_run=1 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
@@ -64,5 +62,4 @@ print_command() { printf 'Dry run:'; printf ' %q' "$@"; printf '\n'; }
 build_train_command() {
   command=("$python_bin" -m mmctr.cli train --dataset-name "$dataset"
     --model-name "$1" --cuda "$2" --output-root "$output_root" --num-threads "$num_threads")
-  [[ "$use_local_data" != 1 ]] || command+=(--use-local-data)
 }

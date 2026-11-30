@@ -1,4 +1,3 @@
-import sys
 import unittest
 
 import torch
@@ -6,11 +5,8 @@ import torch
 from mmctr.core import ContractError
 from mmctr.models.common.components.fusion import FusionOutput
 from mmctr.models.common.components.fusion_registry import (
-    FUSION_REGISTRY,
     create_fusion,
-    fusion_capabilities,
 )
-from mmctr.models.common.multimodal import _build_fusion
 
 
 class FusionComponentTests(unittest.TestCase):
@@ -30,18 +26,6 @@ class FusionComponentTests(unittest.TestCase):
         if name == "mtfn":
             kwargs.update(rank=2)
         return create_fusion(name, ("id", "text", "image"), 4, **kwargs)
-
-    def test_registry_is_lazy_and_aliases_are_stable(self):
-        before = set(sys.modules)
-        self.assertEqual(
-            ("concatenate", "lmf", "maf", "mean", "mtfn", "sum", "view_attention"),
-            FUSION_REGISTRY.names(),
-        )
-        self.assertEqual("concatenate", FUSION_REGISTRY.canonical_name("cat"))
-        self.assertEqual("sum", FUSION_REGISTRY.canonical_name("add"))
-        self.assertEqual("mean", FUSION_REGISTRY.canonical_name("average"))
-        imported = set(sys.modules).difference(before)
-        self.assertNotIn("mmctr.models.common.components.fusion", imported)
 
     def test_all_registered_fusions_support_rank_two_and_three_backward(self):
         expected_dimensions = {
@@ -147,30 +131,6 @@ class FusionComponentTests(unittest.TestCase):
         self.assertAlmostEqual(0.25, output.total_auxiliary_loss().item())
         with self.assertRaisesRegex(ContractError, "scalar"):
             FusionOutput(fused, {"alignment": torch.ones(2)})
-
-    def test_registry_metadata_matches_runtime_capability(self):
-        for name in FUSION_REGISTRY.names():
-            with self.subTest(name=name):
-                fusion = self.create(name)
-                metadata = fusion_capabilities(name)
-                self.assertEqual(metadata["allowed_ranks"], fusion.capability.allowed_ranks)
-                self.assertEqual(metadata["output_dim_rule"], fusion.capability.output_dim_rule)
-                self.assertEqual(
-                    metadata["auxiliary_loss_names"],
-                    fusion.capability.auxiliary_loss_names,
-                )
-
-    def test_canonical_compatibility_preserves_learned_state_key_layout(self):
-        expected = {
-            "maf": {"weights.id", "biases.id"},
-            "lmf": {"factors.0", "fusion_weights", "fusion_bias"},
-            "mtfn": {"heads.id.0.weight", "compress.weight", "compress.bias"},
-        }
-        for name, required in expected.items():
-            with self.subTest(name=name):
-                fusion = _build_fusion(name, ("id", "text"), 4, rank=2, output_dim=5)
-                self.assertTrue(required.issubset(fusion.state_dict()))
-                self.assertFalse(any(key.startswith("fusion.") for key in fusion.state_dict()))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,0 @@
-# Optional fixed model overrides; the common lr/l2/dropout space stays fixed.
-# Original model-specific ranges are added automatically for --model-name.
-# Fixed overrides cannot replace any searched parameter.
-# Omit --candidates to use the same random search without fixed overrides.
-# Default per-pair budget: 50 attempts or 50 allocated GPU-hours.
-# Change it with --max-trials / --max-gpu-hours / --max-hours.
-model: {}

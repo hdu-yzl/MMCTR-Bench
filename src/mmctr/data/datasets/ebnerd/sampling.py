@@ -12,9 +12,7 @@ from mmctr.core import ContractError
 from mmctr.data.datasets.arrays import aggregate_file_digest, save_manifest, sha256_file
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
-from .preprocessing import VERSION, validate_ebnerd
-
-SAMPLED_VERSION = "ebnerd-small-canonical-v2"
+from .preprocessing import validate_ebnerd
 
 
 def sample_ebnerd_test(
@@ -23,7 +21,7 @@ def sample_ebnerd_test(
     fraction: float = 0.1,
     seed: int = 2025,
 ) -> DatasetManifest:
-    """Publish a new version without changing the parent, train/val rows or ID mappings."""
+    """Publish a sampled dataset without changing the parent, train/val rows or ID mappings."""
     if (
         isinstance(fraction, bool)
         or not isinstance(fraction, (int, float))
@@ -37,10 +35,12 @@ def sample_ebnerd_test(
     if source == output or source in output.parents or output in source.parents:
         raise ContractError("sampling source and output must be separate directories")
     parent = validate_ebnerd(source)
-    if parent.version != VERSION:
-        raise ContractError("test sampling requires the full canonical-v1 parent")
+    if any(
+        key in parent.metadata for key in ("test_sampling", "structured_features", "id_features")
+    ):
+        raise ContractError("test sampling requires an unsampled, unenriched parent")
     identity = {
-        "method": "uniform-whole-impression-without-replacement-v1",
+        "method": "uniform-whole-impression-without-replacement",
         "requested_fraction": float(fraction),
         "seed": seed,
         "parent_fingerprint": parent.fingerprint,
@@ -48,7 +48,7 @@ def sample_ebnerd_test(
     if output.exists():
         manifest = validate_ebnerd(output)
         existing = manifest.metadata.get("test_sampling", {})
-        if manifest.version != SAMPLED_VERSION or any(
+        if any(key in manifest.metadata for key in ("structured_features", "id_features")) or any(
             existing.get(k) != v for k, v in identity.items()
         ):
             raise ContractError("existing sampled output uses different inputs or parameters")
@@ -91,7 +91,7 @@ def sample_ebnerd_test(
             sha256=aggregate_file_digest({p.name: p for p in sorted(sampled_root.glob("*.npy"))}),
         )
         metadata = dict(parent.metadata)
-        metadata["split_protocol"] += "+sampled-test-impressions-v1"
+        metadata["split_protocol"] += "+sampled-test-impressions"
         metadata["test_sampling"] = {
             **identity,
             "original_impressions": int(len(unique)),
@@ -111,7 +111,7 @@ def sample_ebnerd_test(
             p.relative_to(stage).as_posix(): sha256_file(p) for p in sorted(stage.rglob("*.npy"))
         }
         payload = parent.to_dict(include_fingerprint=False)
-        payload.update(version=SAMPLED_VERSION, splits=statistics, metadata=metadata)
+        payload.update(splits=statistics, metadata=metadata)
         manifest = DatasetManifest(**payload)
         save_manifest(manifest, stage / "manifest.json")
         os.replace(str(stage), str(output))

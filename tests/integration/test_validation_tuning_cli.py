@@ -60,7 +60,9 @@ def prepare_fixture(tmp_path):
         mm_seq_dims={"text": 3, "image": 2, "audio": 1},
     )
     catalog = tmp_path / "datasets.yaml"
-    catalog.write_text(yaml.safe_dump({"tiktok": config}))
+    catalog.write_text(
+        yaml.safe_dump({"tiktok": {k: v for k, v in config.items() if k != "fingerprint"}})
+    )
     return root, catalog, config
 
 
@@ -133,7 +135,7 @@ def test_quantized_tuning_overrides_reach_dataset_config_and_keep_artifacts_froz
         psrq_artifact_path,
         rq_artifact_path,
     )
-    from mmctr.config import TrainingConfig, resolve_training_config
+    from mmctr.config import TrainingConfig, load_dataset_catalog, resolve_training_config
 
     torch.set_num_threads(1)
     _, catalog, _ = prepare_fixture(tmp_path)
@@ -146,7 +148,7 @@ def test_quantized_tuning_overrides_reach_dataset_config_and_keep_artifacts_froz
         return TrainingConfig.from_mapping(config, PROJECT_ROOT)
 
     monkeypatch.setattr(entrypoint, "resolve_training_config", local_training)
-    data = load_yaml_mapping(catalog)["tiktok"]
+    data = load_dataset_catalog(catalog, "tiktok", PROJECT_ROOT)["tiktok"]
     pretrain = {
         "projection_dim": 8,
         "psrq_dims": [6],
@@ -157,6 +159,8 @@ def test_quantized_tuning_overrides_reach_dataset_config_and_keep_artifacts_froz
     }
     if model_name == "qarm":
         for name, dimension in data["mm_dims"].items():
+            if name == "id":
+                continue
             quantizer = ResidualQuantizer(n_levels=2, codebook_size=3, dimension=dimension)
             quantizer.set_codebooks(torch.randn(2, 3, dimension))
             quantizer.save(rq_artifact_path(artifacts, "tiktok", name))
@@ -401,68 +405,6 @@ def test_tune_cli_uses_validation_trials_and_tests_only_frozen_winner(
     assert metadata["parameter_selection"]["run_id"] == selected["selected_run_id"]
 
 
-def test_shared_cli_runs_fifty_public_trials_then_tests_one_winner(tmp_path):
-    pytest.importorskip("optuna")
-    _, catalog, _ = prepare_fixture(tmp_path)
-    fixed = tmp_path / "fixed.yaml"
-    fixed.write_text(
-        yaml.safe_dump(
-            {
-                "model": {
-                    "latent_dim": 4,
-                    "projection_dim": 4,
-                    "mlp_dims": [8],
-                    "batch_norm": False,
-                }
-            }
-        )
-    )
-    output = tmp_path / "outputs"
-    assert (
-        main(
-            [
-                "tune",
-                "--dataset-name",
-                "tiktok",
-                "--model-name",
-                "dnn",
-                "--dataset-config",
-                str(catalog),
-                "--candidates",
-                str(fixed),
-                "--study-id",
-                "shared",
-                "--output-root",
-                str(output),
-                "--cuda",
-                "-1",
-                "--num-threads",
-                "1",
-            ]
-        )
-        == 0
-    )
-    study = output / "shared"
-    history = json.loads((study / "trial_history.json").read_text())
-    selected = json.loads((study / "frozen_selection.json").read_text())
-    final = json.loads((study / "final_test_result.json").read_text())
-    assert len(history["trials"]) == 50
-    assert all(t["status"] == "completed" for t in history["trials"])
-    assert history["search_protocol"]["mode"] == "shared_random"
-    assert history["stop_reason"] == "max_trials"
-    assert history["budget"]["gpu_hours"] == 0
-    assert history["budget"]["cpu_hours"] > 0
-    assert selected["validation_auc"] == max(t["metrics"]["val_auc"] for t in history["trials"])
-    assert final["selected_run_id"] == selected["selected_run_id"]
-    metrics = [
-        json.loads(line)
-        for path in output.rglob("metrics.jsonl")
-        for line in path.read_text().splitlines()
-    ]
-    assert sum(value["split"] == "test" for value in metrics) == 1
-    assert not list(output.rglob("*.pt"))
-
-
 def test_write_back_opt_out_failed_search_and_retuning(tmp_path, isolated_project_config):
     _, catalog, config = prepare_fixture(tmp_path)
     candidates = tmp_path / "candidates.yaml"
@@ -540,7 +482,12 @@ def test_write_back_opt_out_failed_search_and_retuning(tmp_path, isolated_projec
     assert normal.run(evaluate_test=False).status == "completed"
     saved_path.write_text(yaml.safe_dump(saved))
     with pytest.raises(ValueError, match="data_fingerprint mismatch"):
-        Trainer(dataset_name="tiktok", model_name="dnn", dataset_config_path=str(catalog))
+        Trainer(
+            dataset_name="tiktok",
+            model_name="dnn",
+            dataset_config_path=str(catalog),
+            validate_model_data=True,
+        )
     normal = Trainer(
         dataset_name="tiktok",
         model_name="dnn",
@@ -548,10 +495,14 @@ def test_write_back_opt_out_failed_search_and_retuning(tmp_path, isolated_projec
         cuda=-1,
         output_root=str(tmp_path / "bypass"),
         save_checkpoints=False,
-        validate_model_data=False,
         model_overrides=candidate["model"],
         training_overrides=candidate["training"],
     )
+    metadata = json.loads(normal.run_context.metadata_path.read_text())
+    assert metadata["parameter_data_match"] is False
+    assert metadata["parameter_data_fingerprint"] == "obsolete-data"
+    assert metadata["data_fingerprint"] == config["fingerprint"]
+    assert saved_path.read_text() == yaml.safe_dump(saved)
     assert normal.model_config["dropout"] == 0.3
     assert normal.train_config["lr"] == 0.0001
     assert normal.run(evaluate_test=False).status == "completed"

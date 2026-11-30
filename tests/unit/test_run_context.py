@@ -39,7 +39,7 @@ class RunContextTest(unittest.TestCase):
                 metadata={"seed": 2025, "device": "cpu"},
             )
 
-            expected_prefix = "20260731T063045123456Z-{}-".format(config_fingerprint(CONFIG))
+            expected_prefix = "20260731-063045-"
             self.assertTrue(context.run_id.startswith(expected_prefix))
             self.assertTrue(context.checkpoints_dir.is_dir())
             self.assertTrue(context.metrics_path.is_file())
@@ -99,6 +99,22 @@ class RunContextTest(unittest.TestCase):
 
             with self.assertRaises(FileExistsError):
                 create_run_context(**arguments)
+
+    def test_experiment_parent_avoids_repeated_training_directories(self):
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            parent = Path(temporary_directory) / "experiment" / "control"
+            context = create_run_context(
+                temporary_directory,
+                "training",
+                "tiktok",
+                "dnn",
+                CONFIG,
+                run_parent=parent,
+            )
+            self.assertEqual(context.root_dir.parent, parent)
+            self.assertTrue(context.metadata_path.is_file())
 
     def test_path_traversal_component_is_rejected(self):
         """Keep untrusted registry labels inside the configured output root."""

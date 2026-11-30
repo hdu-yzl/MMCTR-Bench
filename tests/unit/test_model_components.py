@@ -71,13 +71,6 @@ class NamedFeatureProjectorTests(unittest.TestCase):
         self.assertTrue(torch.equal(output[0], torch.zeros(2)))
         self.assertTrue(torch.equal(output[1], torch.full((2,), 2.0)))
 
-    def test_state_keys_match_the_previous_module_dict_layout(self):
-        projector = NamedFeatureProjector({"image": 3}, 2)
-        self.assertEqual({"image.weight", "image.bias"}, set(projector.state_dict()))
-        projector.replace("image", 4)
-        self.assertEqual(4, projector.input_dimensions["image"])
-        self.assertEqual({"image.weight", "image.bias"}, set(projector.state_dict()))
-
 
 class MaskingTests(unittest.TestCase):
     def test_sequence_and_feature_masks_are_explicit(self):

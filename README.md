@@ -23,11 +23,11 @@ mkdir -p "$PIP_CACHE_DIR" "$TMPDIR"
 ## Data Preprocessing
 
 Download [AntM2C](https://www.atecup.cn/OfficalDataSet), [MicroLens](https://github.com/westlake-repl/MicroLens), [TikTok](https://github.com/HKUDS/MMSSL), and [EB-NeRD](https://recsys.eb.dk/dataset/) into `data/raw/<dataset>/` using the [required file layouts](data/README.md).
-See [data preparation](docs/data.md) for all four datasets; for example, prepare EB-NeRD with:
+See [data preparation](data/README.md) for all four datasets; for example, prepare EB-NeRD with:
 
 ```bash
 "$MMCTR_PYTHON" -m mmctr.data.datasets.ebnerd --prepare \
-  --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd/canonical-v4 \
+  --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd \
   --config-output .tmp/ebnerd-catalog.yaml
 ```
 
@@ -44,7 +44,7 @@ bash scripts/train_all_models.sh --dataset tiktok --gpus 0,1
 ## Tuning
 
 Set the search budget per dataset/model pair; successful tuning writes the validation-selected parameters back to the model YAML.
-Use `--no-write-back` to keep the current parameters or `--dry-run` to preview commands; see [search settings](docs/benchmark-protocol.md#tuning).
+Use `--no-write-back` to keep the current parameters or `--dry-run` to preview commands; see [search settings](configs/models/README.md#tuning).
 
 ```bash
 bash scripts/tune.sh --datasets tiktok --models dmf,simcen \
@@ -65,7 +65,7 @@ Add `--dry-run` to preview settings; results are saved under `outputs/analysis/`
 
 ## Models
 
-The benchmark includes five ID-only baselines, 16 multimodal methods; see [model descriptions and references](docs/models.md).
+The benchmark includes five ID-only baselines, 16 multimodal methods; see [model list](configs/models/README.md#models).
 Use the listed names with `--model`, or `--models dmf,qarm,psrq` to train a subset.
 
 ```bash
@@ -77,7 +77,7 @@ Use the listed names with `--model`, or `--models dmf,qarm,psrq` to train a subs
 ## Reference results
 
 Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029 (`ddof=1`, 420 runs).
-See the [evaluation protocol](docs/benchmark-protocol.md); individual runs may vary with the seed and environment.
+Individual runs may vary with the seed and environment.
 
 <details>
 <summary>Results on AntM2C, MicroLens, TikTok and EB-NeRD</summary>

@@ -209,7 +209,7 @@ def test_test_sampling_preserves_impressions_and_training(raw, tmp_path):
     parent = prepare_ebnerd(raw, full)
     sampled = tmp_path / "sampled"
     manifest = sample_ebnerd_test(full, sampled, fraction=0.5, seed=2025)
-    assert manifest.version == "ebnerd-small-canonical-v2"
+    assert "version" not in manifest.to_dict()
     assert manifest.splits["test"].samples == 6
     assert manifest.metadata["test_sampling"]["selected_impressions"] == 2
     assert manifest.metadata["test_sampling"]["parent_fingerprint"] == parent.fingerprint
@@ -236,7 +236,7 @@ def test_test_sampling_preserves_impressions_and_training(raw, tmp_path):
         sample_ebnerd_test(full, sampled, 0.5, 42)
     with pytest.raises(ContractError, match="separate"):
         sample_ebnerd_test(full, full)
-    with pytest.raises(ContractError, match="canonical-v1"):
+    with pytest.raises(ContractError, match="unsampled, unenriched"):
         sample_ebnerd_test(sampled, tmp_path / "recursive")
     for invalid in (0, -1, 1.1, float("nan"), True):
         with pytest.raises(ContractError, match="fraction"):
@@ -258,6 +258,8 @@ def test_enrichment_preserves_events_excludes_outcomes_and_uses_full_history(raw
     parent = prepare_ebnerd(raw, parent_dir, sequence_length=2)
     root = tmp_path / "enriched"
     manifest = enrich_ebnerd(parent_dir, raw, root)
+    with pytest.raises(ContractError, match="unenriched parent"):
+        enrich_ebnerd(root, raw, tmp_path / "enriched-again")
     assert manifest.metadata["structured_features"]["dimension"] == len(FEATURE_NAMES)
     for relative, digest in parent.metadata["output_sha256"].items():
         assert manifest.metadata["output_sha256"][relative] == digest
@@ -311,8 +313,12 @@ def test_bucketed_fields_share_embedding_and_change_original_prediction(raw, tmp
 
     parent, enriched, root = [tmp_path / n for n in ("parent", "enriched", "ids")]
     prepare_ebnerd(raw, parent)
+    with pytest.raises(ContractError, match="enriched attribute dataset"):
+        prepare_id_features(parent, raw, tmp_path / "missing-attributes")
     enrich_ebnerd(parent, raw, enriched)
     manifest = prepare_id_features(enriched, raw, root)
+    with pytest.raises(ContractError, match="enriched attribute dataset"):
+        prepare_id_features(root, raw, tmp_path / "ids-again")
     config = dataset_config(manifest, root)
     assert "structured_feature_dim" not in config
     assert config["id_fields_num"] == config["extra_id_fields"] + 2
@@ -432,13 +438,14 @@ def test_prepare_cli_matches_stages_and_resumes_after_failure(raw, tmp_path, mon
     sample_ebnerd_test(manual / "impressions", manual / "sampled", 0.5, 42)
     enrich_ebnerd(manual / "sampled", raw, manual / "attributes")
     expected = id_features.prepare_id_features(manual / "attributes", raw, manual / "ids")
-    work, output, config = tmp_path / "work", tmp_path / "ids", tmp_path / "catalog.yaml"
+    monkeypatch.chdir(tmp_path)
+    work = tmp_path / "work"
+    output = tmp_path / "data/processed/ebnerd"
+    config = tmp_path / "catalog.yaml"
     args = [
         "--prepare",
         "--raw-dir",
         str(raw),
-        "--output-dir",
-        str(output),
         "--work-dir",
         str(work),
         "--sequence-length",
@@ -469,8 +476,10 @@ def test_prepare_cli_matches_stages_and_resumes_after_failure(raw, tmp_path, mon
         np.testing.assert_array_equal(
             np.load(output / relative), np.load(manual / "ids" / relative)
         )
-    assert load_yaml_mapping(config)["ebnerd"] == dataset_config(actual, output)
+    assert load_yaml_mapping(config)["ebnerd"] == dataset_config(
+        actual, output.relative_to(tmp_path)
+    )
     assert main(args) == 0
-    assert main(["--verify-only", "--output-dir", str(output)]) == 0
+    assert main(["--verify-only"]) == 0
     with pytest.raises(SystemExit):
         main([*args, "--verify-only"])

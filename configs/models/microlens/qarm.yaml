@@ -1,6 +1,3 @@
-schema_version: 1
-dataset: microlens
-model_name: qarm
 model:
   latent_dim: 128
   projection_dim: 128
@@ -21,4 +18,3 @@ training:
   optim: adam
   max_epochs: 20
   early_stop_patience: 5
-selection: {}

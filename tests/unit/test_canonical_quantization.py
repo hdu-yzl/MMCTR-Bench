@@ -8,13 +8,12 @@ import torch
 
 from mmctr.core import Batch, ContractError
 from mmctr.models.common.base import BaseSeqModel, HistoryCapability
-from mmctr.models.common.registry import create_model, create_model_from_artifacts, model_spec
+from mmctr.models.common.registry import create_model, create_model_from_artifacts
 from mmctr.quantization import (
     PSRQPretrainer,
     QuantizationArtifactError,
     ResidualQuantizer,
     psrq_artifact_path,
-    quantizer_spec,
     rq_artifact_path,
 )
 from mmctr.quantization.training import copy_feature_tables
@@ -304,24 +303,6 @@ class CanonicalQuantizedModelTests(unittest.TestCase):
         wrong["n_levels"] = 3
         with self.assertRaisesRegex(ContractError, "PSRQ benchmark consumer structure"):
             create_model("psrq", wrong, data_config, quantizer=initialized_psrq())
-
-    def test_registry_separates_canonical_premodels(self):
-        expected = {
-            "qarm": ("mmctr.models.mm_models.qarm", "QARM"),
-            "psrq": ("mmctr.models.mm_models.psrq", "MCCA"),
-        }
-        for name, (module, symbol) in expected.items():
-            specification = model_spec(name)
-            self.assertEqual(module, specification.module)
-            self.assertEqual(symbol, specification.symbol)
-        quantizers = {
-            "rq": ("mmctr.quantization.residual", "ResidualQuantizer"),
-            "psrq": ("mmctr.quantization.psrq", "PSRQPretrainer"),
-        }
-        for name, (module, symbol) in quantizers.items():
-            specification = quantizer_spec(name)
-            self.assertEqual(module, specification.module)
-            self.assertEqual(symbol, specification.symbol)
 
 
 if __name__ == "__main__":

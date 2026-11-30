@@ -19,7 +19,6 @@ class TinyLoader:
     dataset_name = "fixture"
     manifest = DatasetManifest(
         name="fixture",
-        version="v1",
         storage_format="memory",
         sequence_length=2,
         padding_id=0,

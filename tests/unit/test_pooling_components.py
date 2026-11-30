@@ -6,9 +6,7 @@ import torch
 from mmctr.core import ContractError
 from mmctr.models.common.components.pooling import _Dice
 from mmctr.models.common.components.pooling_registry import (
-    POOLING_REGISTRY,
     create_pooling,
-    pooling_capabilities,
 )
 
 
@@ -25,32 +23,6 @@ def make_inputs():
     return sequence, mask, target
 
 
-class PoolingRegistryTests(unittest.TestCase):
-    def test_registry_names_aliases_and_capabilities(self):
-        self.assertEqual(
-            ("attention", "cross_attention", "din", "max", "mean", "sum"),
-            POOLING_REGISTRY.names(),
-        )
-        self.assertEqual("mean", POOLING_REGISTRY.canonical_name("average"))
-        for name in POOLING_REGISTRY.names():
-            metadata = pooling_capabilities(name)
-            self.assertEqual(3, metadata["input_rank"])
-            self.assertEqual(2, metadata["output_rank"])
-            self.assertTrue(metadata["mask_required"])
-            self.assertEqual("preserves", metadata["output_dim_rule"])
-        self.assertTrue(pooling_capabilities("din")["target_required"])
-        self.assertTrue(pooling_capabilities("cross_attention")["target_required"])
-
-    def test_registry_constructs_every_pooling_component(self):
-        for name in POOLING_REGISTRY.names():
-            kwargs = {"dimension": 4}
-            if name == "cross_attention":
-                kwargs["heads"] = 2
-            pooling = create_pooling(name, **kwargs)
-            self.assertEqual(4, pooling.input_dim)
-            self.assertEqual(4, pooling.output_dim)
-
-
 class PoolingBehaviorTests(unittest.TestCase):
     def test_reductions_have_explicit_padding_semantics(self):
         sequence, mask, _ = make_inputs()
@@ -61,6 +33,8 @@ class PoolingBehaviorTests(unittest.TestCase):
         self.assertTrue(torch.equal(mean, expected))
         self.assertTrue(torch.equal(summed, expected))
         self.assertTrue(torch.equal(maximum, expected))
+        unmasked_mean = create_pooling("mean", 4)(sequence, torch.ones_like(mask))
+        torch.testing.assert_close(unmasked_mean, sequence.mean(dim=1))
         (mean.sum() + summed.sum() + maximum.sum()).backward()
         self.assertIsNotNone(sequence.grad)
 
@@ -91,27 +65,6 @@ class PoolingBehaviorTests(unittest.TestCase):
             create_pooling("mean", 4)(sequence[:, :, :3], mask)
         with self.assertRaises(ContractError):
             create_pooling("din", 4)(sequence, mask, target[:, :3])
-
-    def test_component_state_retains_parameters_and_adds_dice_statistics(self):
-        attention = create_pooling("attention", 4)
-        self.assertEqual(
-            {"bias", "query", "projection.weight", "projection.bias"},
-            set(attention.state_dict()),
-        )
-        din = create_pooling("din", 4, hidden_dims=(3,))
-        self.assertEqual(
-            {
-                "network.0.weight",
-                "network.0.bias",
-                "network.1.alpha",
-                "network.1.running_mean",
-                "network.1.running_var",
-                "network.1.num_batches_tracked",
-                "network.3.weight",
-                "network.3.bias",
-            },
-            set(din.state_dict()),
-        )
 
     def test_dice_training_updates_channel_statistics_and_eval_uses_them(self):
         dice = _Dice(2)

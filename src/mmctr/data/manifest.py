@@ -1,4 +1,4 @@
-"""Versioned dataset metadata used by loaders and experiment provenance."""
+"""Dataset metadata used by loaders and experiment provenance."""
 
 import hashlib
 import json
@@ -9,7 +9,6 @@ from typing import Any, Dict, Mapping, Optional
 from mmctr.core import ContractError
 
 
-MANIFEST_SCHEMA_VERSION = 1
 KNOWN_SPLITS = frozenset({"train", "val", "test"})
 
 
@@ -61,7 +60,6 @@ class DatasetManifest:
     """Stable description of a processed dataset contract."""
 
     name: str
-    version: str
     storage_format: str
     sequence_length: int
     padding_id: int
@@ -71,15 +69,10 @@ class DatasetManifest:
     oov_id: Optional[int] = None
     source_fingerprint: Optional[str] = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
-    schema_version: int = MANIFEST_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
-        if self.schema_version != MANIFEST_SCHEMA_VERSION:
-            raise ContractError(
-                "unsupported dataset manifest schema version: {}".format(self.schema_version)
-            )
-        if not self.name or not self.version or not self.storage_format:
-            raise ContractError("manifest name, version, and storage_format are required")
+        if not self.name or not self.storage_format:
+            raise ContractError("manifest name and storage_format are required")
         if isinstance(self.sequence_length, bool) or int(self.sequence_length) <= 0:
             raise ContractError("sequence_length must be a positive integer")
 
@@ -128,9 +121,7 @@ class DatasetManifest:
 
     def to_dict(self, include_fingerprint: bool = True) -> Dict[str, Any]:
         result = {
-            "schema_version": self.schema_version,
             "name": self.name,
-            "version": self.version,
             "storage_format": self.storage_format,
             "sequence_length": self.sequence_length,
             "padding_id": self.padding_id,

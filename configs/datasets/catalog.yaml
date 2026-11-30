@@ -1,160 +1,28 @@
-# Canonical dataset catalog. These entries describe the maintained, updated processing pipelines.
+# Dataset paths, feature selections and model settings.
 tiktok:
-  name: "tiktok"
-  data_dir: "data/processed/tiktok/canonical-v1"
-  version: "tiktok-canonical-v1"
-  storage_format: "named-npy-v1"
-  fingerprint: "a908bb25f28f899bf2cf21f81483ae67d2106adea582e0e5576a2e9cb1ff05bc"
-  padding_id: 0
-  id_offsets: {"user": 1, "item": 9320}
+  name: tiktok
+  data_dir: data/processed/tiktok
   id_feature_num: 16030
-  mm_dims: {"id": 0, "text": 768, "audio": 128, "image": 128}
-  mm_seq_dims: {"id": 0, "text": 768, "audio": 128, "image": 128}
-  multimodel_num: 3
-  id_fields_num: 2
-  seq_len: 5
   min_item_id: 9320
   min_user_id: 1
-  use_mm_features: ["id", "image", "text", "audio"]
-  use_mm_seq_features: ["id", "image", "text", "audio"]
-  use_seq: true
-  use_mm_rq: false
-  user_features: ["id"]
-  user_features_dim: {"id": 0}
-  using_local_data: false
-
-antm2c:
-  name: "antm2c"
-  data_dir: "data/processed/antm2c/canonical-v1"
-  version: "antm2c-canonical-v1"
-  storage_format: "sharded-named-npy-v1"
-  fingerprint: "ece3afcc876853caadd4e277421c938a59426e2e003577b1fd02b90e2d3b2aca"
-  padding_id: 0
-  id_offsets: {"user": 0, "item": 67624}
-  id_feature_num: 152491
-  multimodel_num: 2
-  mm_dims: {"id": 0, "text": 768, "image": 512}
-  mm_seq_dims: {"id": 0, "text": 768, "image": 512}
-  id_fields_num: 2
-  seq_len: 5
-  min_item_id: 67625
-  min_user_id: 0
-  use_mm_features: ["id", "image", "text"]
-  use_mm_seq_features: ["id", "image", "text"]
-  use_seq: true
-  use_mm_rq: false
-  user_features: ["id", "text"]
-  user_features_dim: {"id": 0, "text": 3840}
-  using_local_data: false
-
-microlens:
-  name: "microlens"
-  data_dir: "data/processed/microlens/canonical-v1"
-  version: "microlens-canonical-v1"
-  storage_format: "named-npy-v1"
-  fingerprint: "1e28692d5b7f5c722c6621f78533a1974eef9f9b64256a6a3e51e8a27889221f"
-  padding_id: 0
-  id_offsets: {"user": 0, "item": 1000000}
-  id_feature_num: 1091718
-  multimodel_num: 2
-  mm_dims: {"id": 0, "text": 768, "image": 1024}
-  mm_seq_dims: {"id": 0, "text": 768, "image": 1024}
-  id_fields_num: 2
-  seq_len: 5
-  min_item_id: 1000001
-  min_user_id: 1
-  user_features: ["id"]
-  user_features_dim: {"id": 0}
-  use_mm_features: ["id", "image", "text"]
-  use_mm_seq_features: ["id", "image", "text"]
-  use_seq: true
-  use_mm_rq: false
-  using_local_data: false
-
-ebnerd:
-  id_embedding_dim: 16
-  name: ebnerd
-  data_dir: data/processed/ebnerd/canonical-v4
-  version: ebnerd-small-canonical-v4
-  storage_format: named-npy-v1
-  fingerprint: d52b0beed5e549f0224f89f5a916aefd877ac095e5f48ee1e145c72e2b662130
-  padding_id: 0
-  id_offsets:
-    item: 18828
-    user: 1
-  id_feature_num: 69695
-  multimodel_num: 2
-  mm_dims: &id001
-    id: 0
-    image: 1024
-    text: 768
-  mm_seq_dims: *id001
-  id_fields_num: 58
-  extra_id_fields: 56
-  id_field_widths:
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 16
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  - 1
-  seq_len: 5
-  min_item_id: 18828
-  min_user_id: 1
+  use_mm_features:
+  - id
+  - image
+  - text
+  - audio
+  use_mm_seq_features:
+  - id
+  - image
+  - text
+  - audio
   user_features:
   - id
-  user_features_dim:
-    id: 0
+antm2c:
+  name: antm2c
+  data_dir: data/processed/antm2c
+  id_feature_num: 152491
+  min_item_id: 67625
+  min_user_id: 0
   use_mm_features:
   - id
   - image
@@ -163,6 +31,36 @@ ebnerd:
   - id
   - image
   - text
-  use_seq: true
-  use_mm_rq: false
-  using_local_data: false
+  user_features:
+  - id
+  - text
+microlens:
+  name: microlens
+  data_dir: data/processed/microlens
+  id_feature_num: 1091718
+  min_item_id: 1000001
+  min_user_id: 1
+  user_features:
+  - id
+  use_mm_features:
+  - id
+  - image
+  - text
+  use_mm_seq_features:
+  - id
+  - image
+  - text
+ebnerd:
+  id_embedding_dim: 16
+  name: ebnerd
+  data_dir: data/processed/ebnerd
+  user_features:
+  - id
+  use_mm_features:
+  - id
+  - image
+  - text
+  use_mm_seq_features:
+  - id
+  - image
+  - text
