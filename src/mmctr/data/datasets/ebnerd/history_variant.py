@@ -15,6 +15,8 @@ from .preprocessing import _read_histories, validate_ebnerd
 
 
 def resize_history(source_dir, raw_dir, output_dir, sequence_length=20):
+    """Write a dataset variant with resized fixed histories and an updated manifest."""
+
     source, raw, output = [Path(p).resolve() for p in (source_dir, raw_dir, output_dir)]
     if (
         isinstance(sequence_length, bool)

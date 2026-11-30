@@ -199,6 +199,7 @@ def run_batch_extraction(
         present = [
             (index, record) for index, record in enumerate(batch) if not _is_missing(record.value)
         ]
+        # Initialize one output row per input; missing values remain zero.
         features = np.zeros((len(batch), dimension), dtype=np.float32)
         if present:
             if encoder is None:

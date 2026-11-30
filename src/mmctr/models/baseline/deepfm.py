@@ -19,6 +19,8 @@ class DeepFM(_PooledIdBaseline):
         self.out_put = self.make_output(self.mlp_dims[-1])
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Sum the deep prediction and second-order field-interaction score."""
+
         target, history = self.encode_ids(batch)
         deep = self.out_put(self.dnn(torch.cat([target, history], dim=-1)))
         factorized = self.fm(torch.stack([target, history], dim=1))

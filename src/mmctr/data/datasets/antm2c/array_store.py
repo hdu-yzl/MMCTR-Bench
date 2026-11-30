@@ -97,7 +97,7 @@ def write_array_store(
     splits: Mapping[str, InteractionTable],
     item_store: ItemFeatureStore,
 ) -> Path:
-    """Write a candidate named-array layout without committing the final benchmark format."""
+    """Write named interaction arrays, item features and layout metadata."""
 
     output_dir = Path(output_dir)
     if output_dir.exists():
@@ -191,7 +191,7 @@ def load_array_store(
     input_dir: Path,
     mmap_mode: MMapMode = "r",
 ) -> Tuple[DatasetManifest, Mapping[str, InteractionTable], ItemFeatureStore]:
-    """Read the candidate format using its layout metadata rather than fixed slices."""
+    """Load named interaction arrays and item features described by the layout metadata."""
 
     input_dir = Path(input_dir)
     layout = json.loads((input_dir / "layout.json").read_text(encoding="utf-8"))
@@ -264,6 +264,8 @@ class AntM2CArrayLoader:
         return result
 
     def iter_batches(self, split: str) -> Iterable[Batch]:
+        """Assemble batches from interaction IDs, context fields and gathered item features."""
+
         split = "val" if split == "validation" else split
         try:
             table = self.splits[split]

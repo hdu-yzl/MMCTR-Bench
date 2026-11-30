@@ -129,6 +129,7 @@ class ResidualQuantizer(torch.nn.Module):
             )
             indices = kmeans.fit_predict(residual)
             centers = np.asarray(kmeans.cluster_centers_, dtype=np.float32)
+            # Fit the next level on the error left after subtracting the assigned centers.
             residual = residual - centers[indices]
             fitted.append(centers)
         self.set_codebooks(np.stack(fitted, axis=0))
@@ -164,6 +165,8 @@ class ResidualQuantizer(torch.nn.Module):
         )
 
     def decode(self, codes: torch.Tensor) -> torch.Tensor:
+        """Sum the selected codebook vectors across residual levels."""
+
         if not self.is_fitted:
             raise ContractError("RQ codebooks are not fitted or loaded")
         if codes.ndim < 2 or codes.shape[-1] != self.n_levels or codes.dtype != torch.long:

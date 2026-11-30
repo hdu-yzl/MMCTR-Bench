@@ -31,6 +31,7 @@ class _Segmentation(torch.nn.Module):
             torch.matmul(feature_embeddings, self.kernel_weight),
             feature_embeddings.transpose(1, 2),
         )
+        # Extract upper and lower triangular field interactions as the two expert views.
         upper = torch.masked_select(kernels, self.upper_mask).view(-1, self.kernel_count)
         lower = torch.masked_select(kernels, self.lower_mask).view(-1, self.kernel_count)
         return (
@@ -177,6 +178,8 @@ class SimCEN(_PooledMultimodalModel):
         ).mean()
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score the three expert views and return their weighted contrastive loss."""
+
         target = self.project_target(batch)
         history = {
             name: self.masked_pool(values, batch.history_mask)

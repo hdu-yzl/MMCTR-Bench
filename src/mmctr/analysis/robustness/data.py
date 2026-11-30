@@ -11,11 +11,7 @@ from mmctr.core import Batch, ContractError
 
 
 class MissingModalityLoader:
-    """Mask each modality independently, consistently across a row's target/history.
-
-    Training masks change each epoch. Validation and test masks are fixed, use
-    separate random streams, and do not depend on loader batch size. IDs and history validity remain intact; only selected content features are zeroed.
-    """
+    """Apply per-row content masks; training varies by epoch and evaluation uses fixed streams."""
 
     def __init__(
         self,
@@ -37,6 +33,8 @@ class MissingModalityLoader:
         self.epoch = -1
 
     def iter_batches(self, split: str) -> Iterator[Batch]:
+        """Yield batches with sampled per-row content masks for the requested split."""
+
         split = "val" if split == "validation" else split
         if split not in ("train", "val", "test"):
             raise ContractError("unknown masking split")
@@ -57,6 +55,7 @@ class MissingModalityLoader:
                 if name not in streams:
                     import hashlib
 
+                    # Derive one random stream from the seed, split, epoch and modality name.
                     key = "{}:{}:{}:{}".format(self.mask_seed, split, epoch, name)
                     seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "little")
                     streams[name] = np.random.RandomState(seed)

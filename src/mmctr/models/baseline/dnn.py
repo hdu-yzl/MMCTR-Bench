@@ -17,6 +17,8 @@ class DNN(_PooledIdBaseline):
         self.out_put = self.make_output(self.mlp_dims[-1])
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score the concatenated target ID fields and pooled history."""
+
         target, history = self.encode_ids(batch)
         logits = self.out_put(self.dnn(torch.cat([target, history], dim=-1)))
         return ModelOutput(logits)

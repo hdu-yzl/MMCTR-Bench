@@ -58,6 +58,7 @@ class _DecoupledTargetAttention(torch.nn.Module):
     ) -> torch.Tensor:
         query = self.query(target_id)
         buckets = self.discretizer(similarities)
+        # Add the learned similarity-bin embeddings to the ID attention keys and values.
         keys = self.key(history_id) + self.similarity_key(buckets)
         values = self.value(history_id) + self.similarity_value(buckets)
         scores = torch.einsum("bd,bld->bl", query, keys) / self.scale
@@ -87,7 +88,7 @@ class DMF(_SequenceMultimodalModel):
             raise ContractError("DMF requires target_id_to_head=True")
         self.target_id_to_head = True
         self.algorithm_version = "dmf-frozen-features-v2-target-id-v3"
-        # DMF computes similarity from frozen pretrained vectors (IV-A, Eq10).
+        # Project IDs; use frozen content vectors directly for similarity.
         id_projector = self.projectors["id"]
         self.projectors = NamedFeatureProjector({"id": self.latent_dim}, self.projection_dim)
         self.projectors["id"] = id_projector
@@ -147,6 +148,8 @@ class DMF(_SequenceMultimodalModel):
         return values
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Combine ID attention and content-similarity tiers into the CTR prediction."""
+
         target_features = self.project_target(batch)
         history_features = self.project_history(batch)
         target_center = torch.cat([target_features[n] for n in self.non_id_features], dim=-1)
@@ -166,7 +169,7 @@ class DMF(_SequenceMultimodalModel):
         center_interest = self.center_mlp(tiers)
         interest = self.alpha * enhanced_interest + (1.0 - self.alpha) * center_interest
         user = self.project_user(batch)
-        # Attention loses its query when history is empty or has one token.
+        # Concatenate user features, the combined interest vector and the target ID.
         head_inputs = [user, interest, target_features["id"]]
         logits = self.output(self.dnn(torch.cat(head_inputs, dim=-1)))
         return ModelOutput(

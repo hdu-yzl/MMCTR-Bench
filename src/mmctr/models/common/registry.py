@@ -230,6 +230,8 @@ def resolve_model_config(model_config, data_config):
 
 
 def create_model(name: str, *args: Any, **kwargs: Any):
+    """Apply dataset-specific ID dimensions and instantiate the registered model."""
+
     data_config = kwargs.get("data_config", args[1] if len(args) > 1 else {})
     if data_config.get("structured_feature_dim"):
         raise ValueError(

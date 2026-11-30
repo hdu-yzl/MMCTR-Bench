@@ -68,11 +68,7 @@ def _normalise_labels(labels: torch.Tensor) -> torch.Tensor:
 
 @dataclass(frozen=True)
 class Batch:
-    """Canonical input batch.
-
-    The dataclass and its mappings are immutable at the top level. Tensor storage is
-    intentionally not copied. Call :meth:`to` to create a device-specific batch.
-    """
+    """Canonical input with read-only field mappings and shared tensor storage."""
 
     user_features: TensorMap
     item_features: TensorMap
@@ -83,6 +79,8 @@ class Batch:
     context_features: TensorMap = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        """Validate feature dtypes and shared batch/history dimensions; freeze field mappings."""
+
         user_features = _tensor_map(self.user_features, "user_features")
         item_features = _tensor_map(self.item_features, "item_features")
         history_features = _tensor_map(self.history_features, "history_features")
@@ -158,6 +156,8 @@ class ModelOutput:
     representations: Optional[TensorMap] = None
 
     def __post_init__(self) -> None:
+        """Normalize logits to [B] and validate scalar losses and per-row representations."""
+
         logits = self.logits
         if not isinstance(logits, torch.Tensor):
             raise ContractError("logits must be a torch.Tensor")
@@ -213,11 +213,7 @@ def _tensor_map_allow_scalars(values: TensorMap, field_name: str) -> TensorMap:
 
 @dataclass(frozen=True)
 class RunResult:
-    """Frozen outcome shared by training, experiment, and analysis boundaries.
-
-    Status and finite metrics are normalized at construction, while metadata is exposed
-    through a read-only mapping so downstream consumers see a stable result contract.
-    """
+    """Run outcome with validated status, finite metrics and read-only metadata."""
 
     run_id: str
     status: str

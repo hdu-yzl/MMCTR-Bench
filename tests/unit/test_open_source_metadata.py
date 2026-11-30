@@ -43,7 +43,6 @@ def test_source_distribution_includes_public_provenance_files() -> None:
     manifest = (PROJECT_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
 
     for required in (
-        "CITATION.cff",
         "CONTRIBUTING.md",
         "data/README.md",
         "docs/data.md",
@@ -57,12 +56,10 @@ def test_source_distribution_includes_public_provenance_files() -> None:
 def test_apache_license_metadata_is_consistent() -> None:
     license_text = (PROJECT_ROOT / "LICENSE").read_text(encoding="utf-8")
     pyproject = (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    citation = (PROJECT_ROOT / "CITATION.cff").read_text(encoding="utf-8")
     manifest = (PROJECT_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
 
     assert "Apache License" in license_text
     assert "Version 2.0, January 2004" in license_text
     assert 'license = { file = "LICENSE" }' in pyproject
     assert '"License :: OSI Approved :: Apache Software License"' in pyproject
-    assert "license: Apache-2.0" in citation
     assert "include LICENSE" in manifest

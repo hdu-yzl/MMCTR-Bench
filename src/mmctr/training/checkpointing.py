@@ -49,11 +49,12 @@ class CheckpointManager:
     ) -> Path:
         path = self._path(name)
         if not self.persist:
-            # Last/optimizer state is unnecessary when interrupted runs restart.
+            # Memory-only mode stores the best model weights and metadata.
             if name == "best":
                 state = model.state_dict()
                 cpu_state = deepcopy(state)
                 for key, value in state.items():
+                    # Detach and clone each saved tensor onto CPU.
                     cpu_state[key] = value.detach().cpu().clone()
                 self._best_payload = {
                     "epoch": int(epoch),
@@ -83,6 +84,7 @@ class CheckpointManager:
                 handle.flush()
                 os.fsync(handle.fileno())
                 temporary_path = Path(handle.name)
+            # Publish the complete checkpoint atomically on the same filesystem.
             temporary_path.replace(path)
         finally:
             if temporary_path is not None and temporary_path.exists():

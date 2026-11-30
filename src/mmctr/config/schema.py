@@ -62,6 +62,8 @@ class TrainingConfig:
         values: Mapping[str, Any],
         project_root: PathLike,
     ) -> "TrainingConfig":
+        """Validate training fields, collect errors and resolve filesystem paths."""
+
         if not isinstance(values, Mapping):
             raise ConfigValidationError(["training config must be a mapping"])
 

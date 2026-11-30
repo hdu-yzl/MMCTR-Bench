@@ -40,6 +40,7 @@ class _MixerBlock(torch.nn.Module):
 
     def forward(self, values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
         values = apply_sequence_mask(values, mask)
+        # Transpose [B, L, D] to [B, D, L] for mixing along the sequence axis.
         mixed_tokens = self.token_mlp(self.token_norm(values).transpose(1, 2)).transpose(1, 2)
         values = apply_sequence_mask(values + mixed_tokens, mask)
         values = values + self.channel_mlp(self.channel_norm(values))
@@ -78,12 +79,7 @@ class _MixerModule(torch.nn.Module):
 
 
 class MMMLP(_SequenceMultimodalModel):
-    """Mask-aware MLP-Mixer over modality-specific and fused history tokens.
-
-    Token-mixing weights are tied to configured ``seq_len``; batches with a
-    different padded length are rejected. Fully padded rows produce a zero
-    history vector rather than selecting an arbitrary token.
-    """
+    """MLP-Mixer over fixed-length modality and fused histories; empty histories reduce to zero."""
 
     def __init__(self, model_config: Mapping, data_config: Mapping) -> None:
         super().__init__(model_config, data_config)
@@ -158,6 +154,8 @@ class MMMLP(_SequenceMultimodalModel):
         )
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Mix history tokens and channels, then score target-history interactions."""
+
         if batch.sequence_length != self.sequence_length:
             raise ContractError("MMMLP batch sequence length does not match configured seq_len")
         history = self.project_history(batch)

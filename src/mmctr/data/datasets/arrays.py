@@ -114,6 +114,8 @@ class NamedArrayDatasetLoader:
         return value
 
     def _feature_rows(self, item_ids: torch.Tensor) -> torch.Tensor:
+        """Map encoded item IDs to feature-store rows, with padding mapped to row zero."""
+
         first_item_id = int(self._item_ids[1])
         rows = torch.where(
             item_ids.eq(self.manifest.padding_id),
@@ -126,9 +128,12 @@ class NamedArrayDatasetLoader:
 
     @staticmethod
     def _tensor(values: np.ndarray, dtype: torch.dtype) -> torch.Tensor:
+        # Copy the selected array values into writable tensor storage.
         return torch.as_tensor(np.array(values, copy=True), dtype=dtype)
 
     def iter_batches(self, split: str) -> Iterator[Batch]:
+        """Read split arrays in batches and gather target/history features from the item store."""
+
         canonical_split = self._split_name(split)
         split_root = self.root / "splits" / canonical_split
         arrays = {

@@ -63,7 +63,7 @@ class _SelfAttentionBlock(torch.nn.Module):
         safe_mask = padding_mask
         all_padding = padding_mask.all(dim=1)
         if all_padding.any():
-            # Attention over a fully masked row produces NaNs; zero its output below.
+            # Temporarily unmask empty rows; zero their attention outputs afterward.
             safe_mask = padding_mask.clone()
             safe_mask[all_padding] = False
         attended, _ = self.attention(
@@ -235,6 +235,7 @@ class M3SRec(_SequenceMultimodalModel):
     ) -> torch.Tensor:
         sequences = self._add_embeddings([history[name] for name in self.modal_names])
         sequence_length = mask.shape[1]
+        # Repeat padding masks in the same modality order as the concatenated tokens.
         full_padding_mask = torch.cat([~mask for _ in self.modal_names], dim=1)
         values = self.input_attention(torch.cat(tuple(sequences), dim=1), full_padding_mask)
         refined = []
@@ -255,6 +256,8 @@ class M3SRec(_SequenceMultimodalModel):
         return self.history_fusion(modal_vectors)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score modality-attended target and history vectors with user features."""
+
         history_vector = self._encode_history(self.project_history(batch), batch.history_mask)
         target = self.project_target(batch)
         target_vector = self.target_fusion(

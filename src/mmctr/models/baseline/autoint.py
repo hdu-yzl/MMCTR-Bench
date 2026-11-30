@@ -28,6 +28,8 @@ class AutoInt(_PooledIdBaseline):
         self.out_put = self.make_output(self.mlp_dims[-1] + 2 * embedding_dim)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Combine self-attention over ID fields with the deep CTR branch."""
+
         target, history = self.encode_ids(batch)
         fields = torch.stack([target, history], dim=1)
         attention = fields

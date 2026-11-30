@@ -18,6 +18,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 
 def _construct_unique_mapping(loader, node, deep=False):
+    # Expand YAML merge keys before detecting duplicate configuration entries.
     loader.flatten_mapping(node)
     mapping = {}
     for key_node, value_node in node.value:
@@ -37,11 +38,7 @@ _UniqueKeyLoader.add_constructor(
 
 
 def load_yaml_mapping(path: PathLike) -> Dict[str, Any]:
-    """Safely load exactly one top-level YAML mapping with unique keys.
-
-    The loader never invokes arbitrary Python object constructors and rejects duplicate
-    keys rather than silently accepting the final occurrence.
-    """
+    """Load one YAML mapping with safe constructors and reject duplicate keys."""
 
     config_path = Path(path).expanduser().resolve()
     if not config_path.is_file():
@@ -63,6 +60,8 @@ def load_yaml_mapping(path: PathLike) -> Dict[str, Any]:
 
 
 def find_project_root(path: PathLike) -> Path:
+    """Find the nearest ancestor directory containing pyproject.toml."""
+
     start = Path(path).expanduser().resolve()
     if start.is_file():
         start = start.parent

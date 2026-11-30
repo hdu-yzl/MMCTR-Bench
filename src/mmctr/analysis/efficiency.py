@@ -90,6 +90,8 @@ class EfficiencyProtocol:
         device: str,
         input_fingerprint: str,
     ) -> EfficiencyReport:
+        """Measure step latency, throughput, parameter counts and CUDA peak allocated memory."""
+
         if not callable(step):
             raise ContractError("efficiency step must be callable")
         if isinstance(examples_per_step, bool) or int(examples_per_step) <= 0:
@@ -115,6 +117,7 @@ class EfficiencyProtocol:
         peak_memory: Optional[int] = None
         if canonical_device.startswith("cuda"):
             torch.cuda.synchronize(canonical_device)
+            # Start peak-memory accounting after warm-up work has completed.
             torch.cuda.reset_peak_memory_stats(canonical_device)
         started = float(self.clock())
         for _ in range(self.measured_steps):

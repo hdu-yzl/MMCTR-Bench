@@ -111,6 +111,8 @@ class _PooledMultimodalModel(BaseSeqModel):
         raise ContractError("target/context feature {!r} is missing".format(name))
 
     def project_target(self, batch: Batch) -> Dict[str, torch.Tensor]:
+        """Project user/item ID fields and named target modalities to [B, D]."""
+
         try:
             target_embedding = torch.cat(
                 [
@@ -132,6 +134,8 @@ class _PooledMultimodalModel(BaseSeqModel):
         return self.target_projectors(encoded, presence)
 
     def project_history(self, batch: Batch) -> Dict[str, torch.Tensor]:
+        """Project each history modality to [B, L, D] and mask missing or padded values."""
+
         encoded: Dict[str, torch.Tensor] = {}
         presence: Dict[str, torch.Tensor] = {}
         for name in self.history_feature_names:

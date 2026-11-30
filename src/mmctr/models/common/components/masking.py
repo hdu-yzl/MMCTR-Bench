@@ -97,6 +97,7 @@ def masked_softmax(
         raise ContractError("softmax dimension is out of range")
     masked_scores = scores.masked_fill(~mask, torch.finfo(scores.dtype).min)
     weights = torch.softmax(masked_scores, dim=dim)
+    # Zero masked weights, including every entry of fully masked slices.
     weights = weights * mask.to(dtype=weights.dtype)
     denominator = weights.sum(dim=dim, keepdim=True)
     epsilon = torch.finfo(weights.dtype).eps

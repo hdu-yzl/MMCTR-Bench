@@ -20,6 +20,8 @@ class DCN(_PooledIdBaseline):
         self.out_put = self.make_output(self.mlp_dims[-1] + input_dim)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score concatenated target/history features with cross and deep branches."""
+
         target, history = self.encode_ids(batch)
         values = torch.cat([target, history], dim=-1)
         logits = self.out_put(torch.cat([self.cross(values), self.dnn(values)], dim=-1))

@@ -46,6 +46,8 @@ class DIN(BaseSeqModel):
         )
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Attend to history IDs using the target item and return one logit per row."""
+
         try:
             item_ids = batch.item_features["id"]
             history_ids = batch.history_features["id"]

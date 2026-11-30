@@ -53,6 +53,8 @@ class EBNeRDLoader(NamedArrayDatasetLoader):
                 raise ContractError("invalid EB-NeRD modality presence store")
 
     def iter_batches(self, split: str) -> Iterator[Batch]:
+        """Attach impression metadata, modality presence and configured attribute IDs to batches."""
+
         name = self._split_name(split)
         root = self.root / "splits" / name
         audit = {

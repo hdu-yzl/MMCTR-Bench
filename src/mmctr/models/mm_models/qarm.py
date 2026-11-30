@@ -11,12 +11,7 @@ from mmctr.quantization import ResidualQuantizer
 
 
 class QARM(_QuantizedSequenceModel):
-    """Residual-codebook recommendation model with injected fitted quantizers.
-
-    One quantizer is required per non-ID modality. Codes have shape
-    ``[..., n_levels]`` and are embedded level-wise before projection; the
-    injected quantizers remain registered modules so checkpoints are complete.
-    """
+    """Embed per-modality residual codes level-wise and score the resulting CTR features."""
 
     def __init__(
         self,
@@ -75,6 +70,7 @@ class QARM(_QuantizedSequenceModel):
 
     def _encode(self, name: str, values: torch.Tensor) -> torch.Tensor:
         denominator = values.norm(dim=-1, keepdim=True).clamp_min(1e-8)
+        # Normalize content vectors and assign one residual code per quantization level.
         codes, _ = self.quantizers[name].encode(values / denominator)
         embedded = self._embed_codes(name, codes)
         return embedded * self._present(values).unsqueeze(-1)
@@ -98,6 +94,8 @@ class QARM(_QuantizedSequenceModel):
         return self.projectors(encoded, presence)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Embed residual codes and score the resulting cross/deep representations."""
+
         target_fields = self._project_quantized_target(batch)
         history_fields = self._project_quantized_history(batch)
         target = torch.cat([target_fields[name] for name in self.feature_names], dim=-1)

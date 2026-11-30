@@ -128,6 +128,8 @@ class MCCA(_QuantizedSequenceModel):
         return {name: batch.history_features[name] for name in self.quantized_modalities}
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Use joint target codes to attend over quantized modality histories."""
+
         raw_target = self._raw_target(batch)
         raw_history = self._raw_history(batch)
         modality_codes, joint_codes = self.quantizer.encode_items(raw_target)
@@ -165,11 +167,12 @@ class MCCA(_QuantizedSequenceModel):
 
         pooled = {}
         for name in self.feature_names:
+            # Use target IDs for ID history and joint content codes for other modalities.
             query = target["id"] if name == "id" else joint
             pooled[name] = self.history_attention[name](query, history[name], batch.history_mask)
         history_vector = torch.cat([pooled[name] for name in self.feature_names], dim=-1)
         user = self.project_user(batch)
-        # Preserve candidate identity even when frozen joint codes collide.
+        # Pass the target ID embedding alongside joint-code and history features.
         head_inputs = [user, history_vector, joint, target["id"]]
         hidden = self.dnn(torch.cat(head_inputs, dim=-1))
         return ModelOutput(

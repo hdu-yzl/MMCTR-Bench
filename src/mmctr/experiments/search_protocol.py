@@ -57,14 +57,14 @@ def shared_candidates(
         )
         study.tell(trial, 0.0)
     if extra:
-        # A separate stream keeps shared draws identical across models.
+        # Sample model-specific parameters from a separate random stream.
         model_study = optuna.create_study(
             direction="maximize", sampler=optuna.samplers.RandomSampler(seed=MODEL_SEARCH_SEED)
         )
         for candidate in candidates:
             trial = model_study.ask()
             for name, choices in extra.items():
-                # Optuna cannot sample lists/dicts directly; sample their indices.
+                # Sample an index, then retrieve the corresponding list or mapping value.
                 if any(isinstance(value, (list, dict)) for value in choices):
                     index = trial.suggest_categorical("model." + name, list(range(len(choices))))
                     value = deepcopy(choices[index])
@@ -119,6 +119,8 @@ class TuningBudget:
         self.started_at = time.monotonic()
 
     def check(self) -> None:
+        """Raise when the active trial exceeds the configured GPU or total-time budget."""
+
         elapsed = time.monotonic() - self.started_at if self.started_at is not None else 0.0
         if self.on_gpu and self.gpu_seconds + elapsed >= self.max_gpu_hours * 3600:
             raise TuningBudgetExceeded("GPU-hour tuning budget exhausted")

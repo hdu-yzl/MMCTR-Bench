@@ -80,6 +80,8 @@ class _SequenceMultimodalModel(BaseSeqModel):
         raise ContractError("item/context feature {!r} is missing".format(name))
 
     def project_target(self, batch: Batch) -> Dict[str, torch.Tensor]:
+        """Embed target IDs and project each target modality to [B, D]."""
+
         encoded: Dict[str, torch.Tensor] = {}
         presence: Dict[str, torch.Tensor] = {}
         for name in self.feature_names:
@@ -92,6 +94,8 @@ class _SequenceMultimodalModel(BaseSeqModel):
         return self.projectors(encoded, presence)
 
     def project_history(self, batch: Batch) -> Dict[str, torch.Tensor]:
+        """Project named history features while retaining the sequence axis."""
+
         encoded: Dict[str, torch.Tensor] = {}
         presence: Dict[str, torch.Tensor] = {}
         for name in self.feature_names:
@@ -108,6 +112,8 @@ class _SequenceMultimodalModel(BaseSeqModel):
         return self.projectors(encoded, presence)
 
     def project_user(self, batch: Batch) -> torch.Tensor:
+        """Project and concatenate the configured user/context fields."""
+
         encoded: Dict[str, torch.Tensor] = {}
         presence: Dict[str, torch.Tensor] = {}
         for name in self.user_feature_names:

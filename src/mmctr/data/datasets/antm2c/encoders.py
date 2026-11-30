@@ -107,6 +107,8 @@ class BertPoolerEncoder:
         self._model.eval()
 
     def encode(self, values: Sequence[Any]) -> np.ndarray:
+        """Tokenize a text batch and return its BERT pooler vectors as float32 arrays."""
+
         texts = [str(value) for value in values]
         inputs = self._tokenizer(
             texts,
@@ -141,6 +143,8 @@ class ChineseClipImageEncoder:
         self._model.eval()
 
     def encode(self, values: Sequence[Any]) -> np.ndarray:
+        """Preprocess an image batch and return its unnormalized ChineseCLIP vectors."""
+
         inputs = self._processor(images=list(values), return_tensors="pt").to(self._device)
         with self._torch.no_grad():
             output = self._model.get_image_features(**inputs)

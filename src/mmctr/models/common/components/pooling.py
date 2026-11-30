@@ -84,6 +84,7 @@ def masked_reduce(
     if reduction == "sum":
         return masked.sum(dim=1)
     if reduction == "mean":
+        # Divide by valid-token counts; empty histories have a zero numerator.
         counts = mask.sum(dim=1, keepdim=True).clamp_min(1)
         return masked.sum(dim=1) / counts.to(dtype=sequence.dtype)
     if reduction == "max":
@@ -163,8 +164,7 @@ class _Dice(torch.nn.Module):
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         if self.training:
-            # DinPooling supplies only valid tokens, flattened to [N, D]. Population
-            # variance also defines finite statistics for a single valid token.
+            # Compute per-channel population statistics over valid tokens [N, D].
             mean = values.mean(dim=0)
             variance = values.var(dim=0, unbiased=False)
             with torch.no_grad():
@@ -172,7 +172,7 @@ class _Dice(torch.nn.Module):
                 self.running_var.lerp_(variance.detach(), self.momentum)
                 self.num_batches_tracked.add_(1)
         else:
-            # Inference must not depend on other examples or evaluation batch size.
+            # Normalize evaluation inputs with the stored running statistics.
             mean, variance = self.running_mean, self.running_var
         probability = torch.sigmoid((values - mean) / torch.sqrt(variance + self.epsilon))
         return self.alpha * values * (1 - probability) + values * probability
@@ -220,8 +220,7 @@ class DinPooling(SequencePooling):
             raise ContractError("DIN pooling requires target")
         targets = target.unsqueeze(1).expand(-1, sequence.shape[1], -1)
         inputs = torch.cat([targets, sequence, targets - sequence, targets * sequence], dim=-1)
-        # Exclude padded tokens before every Dice layer so padding length and
-        # projection biases cannot contaminate the running normalization statistics.
+        # Run the Dice scorer on valid tokens, then scatter scores back to [B, L].
         scores = sequence.new_zeros(mask.shape)
         if mask.any():
             scores = scores.masked_scatter(mask, self.network(inputs[mask]).squeeze(-1))

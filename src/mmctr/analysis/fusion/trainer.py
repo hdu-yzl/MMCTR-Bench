@@ -1,4 +1,4 @@
-"""Prefer native module replacement; label explicit backbone adaptations where necessary."""
+"""Attach fusion replacements and model-specific adapters for diagnostic training."""
 
 from dataclasses import replace
 from typing import Any, Dict
@@ -8,7 +8,7 @@ from mmctr.models.common.components.fusion import FusionOutput
 from mmctr.training.optimizers import build_optimizer
 from .operators import LOCAL_FUSIONS, build_diagnostic_fusion
 
-# These boundaries preserve the production model's encoders, history and head widths.
+# Fusion module attributes replaced for each supported model.
 NATIVE_SITES = {
     "dnn_mm": ("target_fusion", "history_fusion"),
     "dnn_mm_seq": ("target_fusion", "history_fusion"),
@@ -25,12 +25,7 @@ NATIVE_SITES = {
 
 
 class FusionReplacement(torch.nn.Module):
-    """Keep a native fusion site's calling convention and output width.
-
-    Local operators act token-wise for sequence input. Standard linear output
-    adapters preserve downstream layers. Auxiliary losses are collected by the
-    enclosing model wrapper, including for native callers that ignore them.
-    """
+    """Adapt a diagnostic fusion operator to a model fusion site's interface and output width."""
 
     def __init__(self, method, names, dimension, output_dim, config, interface="mapping"):
         super().__init__()
@@ -69,8 +64,7 @@ class FusionReplacement(torch.nn.Module):
     def forward_with_attention(self, features, presence=None):
         result = self(features, presence)
         shape = result.fused.shape[:-1] + (len(self.names),)
-        # NAML exposes these as representations only. The replacement has no
-        # common notion of attention, so zeros explicitly mean unavailable.
+        # Zero attention weights mark unavailable diagnostic representations.
         return result, result.fused.new_zeros(shape)
 
 
@@ -81,6 +75,8 @@ class FusionModel(torch.nn.Module):
         self.sites = sites
 
     def forward(self, batch):
+        """Run the wrapped model and merge auxiliary losses collected at fusion sites."""
+
         for site in self.sites:
             getattr(self.backbone, site).losses.clear()
         output = self.backbone(batch)
@@ -95,6 +91,8 @@ class FusionModel(torch.nn.Module):
 
 
 def attach(trainer, setting):
+    """Attach the selected fusion replacement or model-specific adapter to the trainer."""
+
     model, name, method = trainer.model, trainer.model_name, setting["method"]
     if not hasattr(model, "feature_names") or len(model.feature_names) < 2:
         raise ContractError("fusion analysis requires a multimodal model")
@@ -134,8 +132,7 @@ def attach(trainer, setting):
     else:
         from .adapters import build_fusion_study_model
 
-        # Explicit adapted experiments reuse native components; they are not
-        # advertised as pure fusion ablations of the current production backbone.
+        # Construct the model-specific fusion adapter and its optimizer.
         config = {**trainer.model_config, **operator_config}
         if name in ("dnn_mm", "dnn_mm_seq"):
             from .adapters import AdaptedFusionWrapper

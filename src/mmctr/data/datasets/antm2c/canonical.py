@@ -33,7 +33,7 @@ CONTEXT_INDICES = {
 
 @dataclass(frozen=True)
 class CanonicalConversionStatus:
-    """Observable state returned after a complete or deliberately bounded conversion run."""
+    """Conversion progress including completion state, output path and processed counts."""
 
     complete: bool
     output_dir: Path
@@ -197,6 +197,8 @@ def _write_shard(
     shard_index: int,
     arrays: Mapping[str, np.ndarray],
 ) -> Mapping[str, Any]:
+    """Write and hash all arrays in a shard, then publish its directory atomically."""
+
     relative = Path("splits") / split / "shard-{:06d}".format(shard_index)
     target = stage / relative
     temporary = target.with_name(target.name + ".tmp")
@@ -482,8 +484,7 @@ def convert_tfrecords(
             raise ContractError("existing AntM2C canonical dataset has a different source")
         return CanonicalConversionStatus(True, output_dir, 0, manifest)
 
-    # The incomplete sibling is durable recovery state; only the final rename exposes
-    # a directory that canonical loaders may treat as complete.
+    # Write resumable shards in the incomplete sibling directory, then rename on completion.
     stage = output_dir.with_name(output_dir.name + ".incomplete")
     stage.mkdir(parents=True, exist_ok=True)
     state_path = stage / "conversion_state.json"
@@ -639,6 +640,8 @@ class AntM2CCanonicalLoader:
         return torch.as_tensor(np.array(values, copy=True), dtype=dtype)
 
     def iter_batches(self, split: str) -> Iterator[Batch]:
+        """Stream split shards into canonical batches with item and context features."""
+
         canonical_split = self._split_name(split)
         item_offset = int(self.manifest.id_offsets["item"])
         batch_index = 0

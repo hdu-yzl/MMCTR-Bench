@@ -19,6 +19,7 @@ class _GradientReversal(torch.autograd.Function):
 
     @staticmethod
     def backward(context, gradient: torch.Tensor):
+        # Pass the scaled negative gradient to the feature encoder.
         return -context.weight * gradient, None
 
 
@@ -65,6 +66,7 @@ class _AdversarialModalityEncoder(torch.nn.Module):
         batch_size, feature_count, dimension = stacked.shape
         flattened = stacked.reshape(batch_size * feature_count, dimension)
         labels = torch.arange(feature_count, device=stacked.device).repeat(batch_size)
+        # Train the domain classifier on detached modality features.
         logits = self.domain_classifier(flattened.detach())
         uncertainty = 1.0 - torch.softmax(logits, dim=-1)
         rows = torch.arange(batch_size * feature_count, device=stacked.device)
@@ -157,6 +159,8 @@ class MARN(_SequenceMultimodalModel):
         return apply_sequence_mask(invariant, batch.history_mask)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score private/invariant interests and return the modality-classification losses."""
+
         target = self.project_target(batch)
         history = self.project_history(batch)
         target_specific, target_invariant = self.split(target)

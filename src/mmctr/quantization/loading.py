@@ -23,6 +23,8 @@ def _non_id_modalities(data_config: Mapping):
 
 
 def _load_qarm_dependencies(model_config: Mapping, data_config: Mapping, artifact_root: Path):
+    """Load each modality's RQ artifact and check its dimensions and dataset fingerprint."""
+
     config = _effective_config(model_config, data_config)
     dataset = str(data_config.get("name", "")).lower()
     modalities = _non_id_modalities(data_config)
@@ -58,6 +60,8 @@ def _load_qarm_dependencies(model_config: Mapping, data_config: Mapping, artifac
 def _load_psrq_consumer_dependencies(
     model_config: Mapping, data_config: Mapping, artifact_root: Path
 ):
+    """Load the joint PSRQ pretrainer and validate the consumer's configuration."""
+
     config = _effective_config(model_config, data_config)
     dataset = str(data_config.get("name", "")).lower()
     quantizer = PSRQPretrainer.from_artifact(psrq_artifact_path(artifact_root, dataset))

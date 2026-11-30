@@ -58,6 +58,7 @@ class CrossNetwork(torch.nn.Module):
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         initial = values
         for weight, bias in zip(self.weights, self.biases):
+            # Apply one cross layer: x_(l+1) = x_0 * (w_l^T x_l) + b_l + x_l.
             values = initial * weight(values) + bias + values
         return values
 
@@ -66,6 +67,7 @@ class FactorizationMachine(torch.nn.Module):
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         square_of_sum = values.sum(dim=1).pow(2)
         sum_of_squares = values.pow(2).sum(dim=1)
+        # Sum dot products for all distinct field pairs.
         return 0.5 * (square_of_sum - sum_of_squares).sum(dim=1, keepdim=True)
 
 
@@ -107,7 +109,7 @@ class MultiHeadSelfAttention(torch.nn.Module):
 
 
 class DinAttention(DinPooling):
-    """Canonical DIN pooling alias retained for stable checkpoint state keys."""
+    """Target-conditioned DIN attention over masked history tokens."""
 
     def __init__(self, embedding_dim: int, hidden_dims, dropout: float) -> None:
         super().__init__(embedding_dim, hidden_dims, dropout)

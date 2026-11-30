@@ -1,8 +1,4 @@
-"""Executable model-specific ranges from the original config/Tuner.yaml.
-
-Shared lr/l2/dropout ranges are defined separately by the public protocol.
-Quantizer pretraining ranges are evidence, not CTR tuning dimensions.
-"""
+"""Model-specific CTR search ranges and separate quantizer pretraining ranges."""
 
 from typing import Any, Dict
 

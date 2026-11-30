@@ -13,11 +13,7 @@ FORCED_WRAPPER_MODELS = frozenset({"lmf", "mtfn", "gmmf", "simcen"})
 
 
 class AdaptedFusionWrapper(_SequenceMultimodalModel):
-    """Shared analysis backbone for models whose architecture is tied to fusion.
-
-    This replaces the native architecture and is recorded as an adapted comparison
-    rather than a pure fusion ablation.
-    """
+    """Shared sequence backbone with configurable target and history fusion."""
 
     def __init__(
         self, model_name: str, method: str, model_config: Mapping, data_config: Mapping
@@ -178,7 +174,7 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
             fused = self.study_fusion({n: target[n] for n in names})
             target_fused = fused.fused
             losses.update(fused.auxiliary_losses)
-            # The old experiments add only target-side SimCEN auxiliary loss here.
+            # Collect auxiliary fusion losses from the target branch.
             history_fused = torch.stack(
                 [
                     self.study_fusion({n: history[n][:, i] for n in names}).fused
@@ -256,7 +252,7 @@ class AdaptedAttentionFusion(_SequenceMultimodalModel):
             else:
                 self.attention = DinAttention(width, self.mlp_dims, self.dropout)
                 content_width = interest_width = width
-                # Local EM3 uses the full fused dimension, with no extra projection.
+                # Feed the full fused vector into EM3 content mapping.
                 del self.fusion_projection
             self.content_map = MultiLayerPerceptron(
                 content_width, [self.projection_dim], self.dropout, batch_norm=self.batch_norm

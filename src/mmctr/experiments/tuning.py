@@ -209,11 +209,7 @@ class ValidationOnlyTuner:
         )
 
     def freeze(self, trials: Sequence[TuningTrial]) -> FrozenSelection:
-        """Save all trials and atomically freeze the validation winner.
-
-        Failed trials remain in history but cannot win. Selection uses strictly greater
-        validation AUC, so ties retain the first candidate and never consult test data.
-        """
+        """Save trials and freeze the highest validation-AUC candidate; ties select the first."""
 
         if (self.study_dir / "frozen_selection.json").exists():
             raise ContractError("selection is already frozen; use a new study ID")
@@ -408,12 +404,7 @@ def run_validation_search(
     max_gpu_hours=50,
     max_hours=None,
 ):
-    """Fit candidates, select on validation, then test the frozen winner once.
-
-    ``trainer_factory(candidate)`` builds each Trainer. Keep the best weights on CPU
-    and restore them for testing without retraining; a study lock prevents reruns.
-    ``final_evaluator(trainer, best_epoch)`` optionally evaluates predefined test subsets.
-    """
+    """Fit candidates within the study budget, freeze the winner and evaluate it once on test."""
     import fcntl
     import gc
 
@@ -456,6 +447,7 @@ def run_validation_search(
                 )
                 trainer.dataloader = BudgetedLoader(trainer.dataloader, budget)
                 budget.check()
+                # Fit this candidate and collect metrics from its validation-selected weights.
                 result = trainer.run(evaluate_test=False)
                 budget.check()
                 tuner._validate_trial_metrics([TuningTrial(str(index), resolved, result)])
@@ -468,6 +460,7 @@ def run_validation_search(
                     }
                     budget.check()
                     best_epoch = int(result.metrics["best_epoch"])
+                    # Store the best candidate's CPU weights for final evaluation.
                     best_state = state
                     best_auc = result.metrics["val_auc"]
             except Exception as error:

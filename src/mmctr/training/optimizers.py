@@ -67,6 +67,7 @@ class PhasedAdam(torch.optim.Adam):
                 continue
             for parameter in group["params"]:
                 hidden_gradients.append((parameter, parameter.grad))
+                # Adam skips parameters with no gradient, including momentum and weight decay.
                 parameter.grad = None
         try:
             optimizer_loss = super().step()

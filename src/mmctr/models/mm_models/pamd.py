@@ -45,6 +45,7 @@ class _PAMDDisentangleBlock(torch.nn.Module):
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         common_first = self.common_a(first)
         common_second = self.common_b(second)
+        # Subtract the learned common components to obtain modality-specific residuals.
         specific_first = first - common_first
         specific_second = second - common_second
         representations = torch.stack(
@@ -142,6 +143,8 @@ class PAMD(_PooledMultimodalModel):
         )
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Fuse modality pairs in each branch and return their disentanglement loss."""
+
         target = self.project_target(batch)
         history = {
             name: self.masked_pool(values, batch.history_mask)

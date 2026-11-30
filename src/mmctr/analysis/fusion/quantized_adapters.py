@@ -31,7 +31,7 @@ class AdaptedQuantizedFusion(torch.nn.Module):
                 method, dim, backbone.feature_names, config
             )
             self.target_projection = projection(self.target_fusion.output_dim, dim)
-        # The old PSRQ fusion study uses mean pooling, not its native cross-attention.
+        # This PSRQ fusion path pools history with a masked mean.
         if not self.is_qarm:
             del backbone.history_attention
         self.direct_target_id = not self.is_qarm and backbone.target_id_to_head

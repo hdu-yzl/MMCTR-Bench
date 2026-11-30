@@ -87,6 +87,8 @@ def _read_behaviors(path: Path, audit: Optional[Dict[str, int]] = None):
 
 
 def _read_histories(path: Path, first_time: int, sequence_length: int):
+    """Read, validate and truncate each user's timestamp-ordered fixed history."""
+
     histories = {}
     referenced = set()
     for row in _records(path, ["user_id", "article_id_fixed", "impression_time_fixed"]):
@@ -155,6 +157,8 @@ def _write_features(raw: Path, stage: Path, original_ids, item_offset: int):
 
 
 def _write_split(stage, name, rows, histories, user_map, item_map, sequence_length):
+    """Expand impressions into labelled candidate rows sharing the same user history."""
+
     count = sum(len(row[3]) for row in rows)
     if count == 0:
         raise ContractError("EB-NeRD split must not be empty")
@@ -273,7 +277,7 @@ def dataset_config(manifest: DatasetManifest, data_dir: Path) -> Dict[str, Any]:
 
 
 def prepare_ebnerd(raw_dir: Path, output_dir: Path, sequence_length: int = 5) -> DatasetManifest:
-    """Atomically build the user-approved 90/10/local-test protocol, or verify a prior build."""
+    """Build the chronological 90/10 train/validation split and official-validation test split."""
     if (
         isinstance(sequence_length, bool)
         or not isinstance(sequence_length, int)

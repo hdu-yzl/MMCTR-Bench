@@ -196,6 +196,8 @@ class RunContext:
         summary: Optional[Mapping[str, Any]] = None,
         error: Optional[str] = None,
     ) -> None:
+        """Write the optional summary and terminal status with the run completion timestamp."""
+
         if status not in TERMINAL_STATUSES:
             raise ValueError("invalid terminal run status: {}".format(status))
         if summary is not None:

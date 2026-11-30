@@ -59,6 +59,8 @@ def _validate_config(arguments: argparse.Namespace) -> int:
 
 
 def _run_tune(arguments: argparse.Namespace) -> int:
+    """Resolve search settings, run validation selection and optionally save the winner."""
+
     _configure_threads(arguments.num_threads)
     from mmctr.config import load_model_config
     from mmctr.experiments.search_protocol import TuningBudget
@@ -254,6 +256,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Parse command-line arguments and dispatch to the selected command handler."""
+
     parser = build_parser()
     arguments = parser.parse_args(argv)
     try:

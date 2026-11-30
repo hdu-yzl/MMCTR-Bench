@@ -39,6 +39,8 @@ class ComponentSpec:
         object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
 
     def load(self) -> Any:
+        """Import the registered module and return its implementation symbol."""
+
         module = importlib.import_module(self.module)
         try:
             return getattr(module, self.symbol)

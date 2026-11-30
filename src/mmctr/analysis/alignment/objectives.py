@@ -24,7 +24,7 @@ def frozen_parameters(module):
 
 
 class AlignmentObjective(torch.nn.Module):
-    """Align each content modality with ID; preserve original non-Adv formulas.
+    """Compute the selected alignment loss between each content modality and ID features.
 
     Adversarial discriminator updates are explicit and use detached representations.
     Generator updates freeze discriminator weights while preserving input gradients.
@@ -70,8 +70,10 @@ class AlignmentObjective(torch.nn.Module):
 
     @staticmethod
     def mmd(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+        """Compute the mean discrepancy between two feature sets with five RBF kernels."""
+
         total = torch.cat((left, right), dim=0)
-        # Avoid allocating [2B,2B,D]; retain the original five-RBF-kernel objective.
+        # Compute the pairwise squared-distance matrix for the five RBF kernels.
         distance = torch.cdist(total, total, p=2).square()
         n = len(total)
         bandwidth = distance.detach().sum() / (n * n - n)
@@ -94,8 +96,7 @@ class AlignmentObjective(torch.nn.Module):
         for name in self.non_id:
             other = features[name]
             if self.method == "kl":
-                # Avoid log(0) in KL's target-probability backward when softmax
-                # underflows. Both branches remain differentiable.
+                # Evaluate symmetric KL from log-probabilities in both directions.
                 log_anchor = F.log_softmax(anchor, dim=-1)
                 log_other = F.log_softmax(other, dim=-1)
                 loss = (log_anchor.exp() * (log_anchor - log_other)).sum(-1).mean()

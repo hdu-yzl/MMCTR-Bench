@@ -203,6 +203,8 @@ class GMMF(_SequenceMultimodalModel):
         return losses.new_zeros(()) if selected.numel() == 0 else selected.mean()
 
     def _dsn_features(self, batch: Batch):
+        """Encode and reconstruct observed modalities; generate modality vectors from item IDs."""
+
         target = self.project_target(batch)
         history = self.project_history(batch)
         encoded_target: Dict[str, torch.Tensor] = {}
@@ -236,6 +238,8 @@ class GMMF(_SequenceMultimodalModel):
         )
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score gated modality interests and return the weighted reconstruction loss."""
+
         (
             target,
             history,

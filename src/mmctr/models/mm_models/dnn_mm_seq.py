@@ -49,6 +49,8 @@ class DNN_mm_seq(_SequenceMultimodalModel):
         )
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score fused target/history features together with the user branch."""
+
         target = self.target_fusion(self.project_target(batch)).fused
         pooled = {
             name: self.masked_pool(values, batch.history_mask)

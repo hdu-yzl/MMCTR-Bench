@@ -27,6 +27,8 @@ class AlignmentModel(torch.nn.Module):
         self.extract = extract
 
     def forward(self, batch: Batch) -> ModelOutput:
+        """Add the weighted diagnostic alignment loss during training."""
+
         output = self.backbone(batch)
         if not self.training or self.alignment.weight == 0:
             return output
@@ -37,18 +39,14 @@ class AlignmentModel(torch.nn.Module):
         return replace(output, auxiliary_losses=losses)
 
     def discriminator_loss(self, batch: Batch) -> torch.Tensor:
-        # Recompute after the main update; no stale graph or backbone gradients.
+        # Recompute detached backbone features after the main optimizer update.
         with torch.no_grad():
             features = self.extract(self.backbone, batch)
         return self.alignment.discriminator_loss(features)
 
 
 def attach_alignment(trainer, objective: AlignmentObjective, extract) -> AlignmentModel:
-    """Attach before training; preserve native optimizer groups and alternating phases.
-
-    The discriminator uses the candidate learning rate and weight decay. All native
-    groups retain their own optimizer options, including GMMF's separate rates.
-    """
+    """Wrap the model with alignment losses and add the optional discriminator optimizer phase."""
     engine = trainer.engine
     old = engine.optimizer
     if old.state:

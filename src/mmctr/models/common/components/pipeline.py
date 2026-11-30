@@ -292,6 +292,8 @@ class ModalPipeline(torch.nn.Module):
         sequence_mask: Optional[torch.Tensor] = None,
         targets: Optional[Mapping[str, torch.Tensor]] = None,
     ) -> ModalPipelineOutput:
+        """Project, pool and fuse one branch according to its configured topology."""
+
         if self.config.topology == "feature_fusion":
             if sequence_mask is not None or targets is not None:
                 raise ContractError("feature_fusion does not accept sequence_mask or targets")
@@ -330,6 +332,7 @@ class ModalPipeline(torch.nn.Module):
                 component = self.pooling[name]
                 if not isinstance(component, SequencePooling):
                     raise ContractError("registered pooling must implement SequencePooling")
+                # Reduce each modality from [B, L, D] to [B, D] before fusion.
                 pooled[name] = component(projected[name], masks[name], projected_targets.get(name))
             row_presence = {name: mask.any(dim=1) for name, mask in masks.items()}
             fused = self.fusion(pooled, row_presence)
@@ -342,6 +345,7 @@ class ModalPipeline(torch.nn.Module):
                 target = self.fusion(projected_targets).fused
             if self.sequence_pooling is None:
                 raise ContractError("fuse_then_pool has no sequence pooling component")
+            # Pool the already-fused token sequence into one vector per row.
             pooled_fused = self.sequence_pooling(fused.fused, valid_tokens, target)
             fused = FusionOutput(pooled_fused, fused.auxiliary_losses)
             valid_rows = valid_tokens.any(dim=1)

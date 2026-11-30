@@ -124,6 +124,8 @@ class PaperColdStartLoader:
         self.oov_ids = oov_ids
 
     def _map(self, ids, field, oov, valid=None):
+        """Map unseen entity IDs to the corresponding shared OOV row."""
+
         index = ids - (self.item_offset if field == "item_ids" else 0)
         seen = self.seen[field].to(ids.device)
         known = torch.zeros_like(ids, dtype=torch.bool)
@@ -140,7 +142,7 @@ class PaperColdStartLoader:
         if split != "test":
             yield from self.source.iter_batches(split)
             return
-        # Reuse the checked slicing boundary, but never filter validation.
+        # Apply the selected population mask to test batches only.
         source = (
             self.source
             if self.selection is None

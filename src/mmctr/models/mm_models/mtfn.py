@@ -19,6 +19,8 @@ class MTFN(_PooledMultimodalModel):
         self.dnn, self.out_put = self.make_predictor(self.projection_dim * 2)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Score factorized target fusion and the pooled fused history."""
+
         target = self.target_fusion(self.project_target(batch)).fused
         history_tokens = self.history_fusion(self.project_history(batch)).fused
         history = self.masked_pool(history_tokens, batch.history_mask)

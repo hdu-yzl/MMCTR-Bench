@@ -30,6 +30,8 @@ class DNN_mm(_PooledMultimodalModel):
         self.dnn, self.out_put = self.make_predictor(input_dim)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Fuse target modalities and per-modality pooled history for CTR scoring."""
+
         target = self.target_fusion(self.project_target(batch)).fused
         pooled = {
             name: self.masked_pool(values, batch.history_mask)

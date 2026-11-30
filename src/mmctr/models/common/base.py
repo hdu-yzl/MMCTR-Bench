@@ -28,6 +28,8 @@ class BaseSeqModel(torch.nn.Module, ABC):
         self.history_capability = HistoryCapability(history_capability)
 
     def forward(self, batch: Batch) -> ModelOutput:
+        """Validate the batch type and dispatch to the model-specific forward pass."""
+
         if not isinstance(batch, Batch):
             raise ContractError("models require a canonical Batch")
         return self.forward_batch(batch)
@@ -46,6 +48,7 @@ class BaseSeqModel(torch.nn.Module, ABC):
             field = ids[:, index, :width]
             mask = field.ne(0).unsqueeze(-1)
             values = self.embedding(field)
+            # Average non-padding attribute tokens within each user field.
             fields.append((values * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1))
         return torch.cat([identity, *fields], dim=1)
 

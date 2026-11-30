@@ -15,7 +15,7 @@ from mmctr.models.common.components import (
 
 
 class _MaskedUserEncoder(AttentionPooling):
-    """State-compatible name retained for the NAML default preset."""
+    """Masked additive attention for the NAML user-history encoder."""
 
 
 class NAML(_SequenceMultimodalModel):
@@ -23,11 +23,7 @@ class NAML(_SequenceMultimodalModel):
 
     def __init__(self, model_config: Mapping, data_config: Mapping) -> None:
         super().__init__(model_config, data_config)
-        # Benchmark adaptation: projected frozen text/image/audio features and an
-        # ID view replace the original NAML title/abstract/category encoders.
-        # Restore learned view-level attention, shared by targets and history,
-        # while retaining the benchmark's CTR inputs and history-level attention.
-        # This is an adaptation, not an exact reproduction of the news encoders.
+        # Targets and history share the same modality-attention weights.
         self.modal_fusion = ViewAttentionFusion(self.feature_names, self.projection_dim)
         self.user_linear = torch.nn.Linear(
             self.projection_dim * len(self.user_feature_names), self.projection_dim
@@ -35,9 +31,11 @@ class NAML(_SequenceMultimodalModel):
         self.user_encoder = _MaskedUserEncoder(self.projection_dim)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Fuse modality views, attend over history and score the target-user dot product."""
+
         target_views = self.project_target(batch)
         history_views = self.project_history(batch)
-        # Derive presence from raw inputs: a present view can project to zero.
+        # Build modality-presence masks from the raw features.
         target_presence = {
             name: (
                 torch.ones(batch.batch_size, dtype=torch.bool, device=batch.history_mask.device)

@@ -147,6 +147,8 @@ class NamedFeatureProjector(torch.nn.ModuleDict):
         values: Mapping[str, torch.Tensor],
         presence: Optional[Mapping[str, torch.Tensor]] = None,
     ) -> Dict[str, torch.Tensor]:
+        """Project each named feature and apply its optional presence mask."""
+
         if not isinstance(values, Mapping):
             raise ContractError("projection values must be a mapping")
         if any(not isinstance(name, str) or not name for name in values):

@@ -118,6 +118,8 @@ def _sample_negatives(
     positive_items: Set[int],
     count: int,
 ) -> np.ndarray:
+    """Sample distinct items outside the supplied user-positive set."""
+
     available = item_count - len(positive_items)
     if available < count:
         raise ContractError("TikTok user has too few unobserved items for negative sampling")
@@ -159,6 +161,8 @@ def _write_splits(
     item_count: int,
     item_id_offset: int,
 ) -> Mapping[str, SplitStatistics]:
+    """Write official splits as positive/negative CTR rows with prefix histories."""
+
     positive_items = _full_positive_items(splits)
     for user_items in positive_items.values():
         if any(item < 0 or item >= item_count for item in user_items):
@@ -177,8 +181,8 @@ def _write_splits(
             split_users.add(user_id)
             history = histories.setdefault(user_id, [])
             for positive_item in splits[split_name][user_id]:
-                # Snapshot before append: each target sees only earlier official events,
-                # while state intentionally carries forward from train to val to test.
+                # Snapshot the prefix history before adding the current positive item.
+                # History state carries forward through train, validation and test.
                 history_values = _left_padded_history(history, sequence_length, item_id_offset)
                 negatives = _sample_negatives(
                     random_state,

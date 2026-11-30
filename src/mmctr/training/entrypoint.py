@@ -140,6 +140,7 @@ class Trainer:
                 filename="run.log",
             )
             self.runtime_kind = "canonical"
+            # Initialize random generators before constructing the model.
             helper.setup_seed(self.train_config["seed"])
             self.dataloader = ensure_canonical_loader(self.dataset_name, source_loader)
             if specification.metadata.get("quantization_artifacts"):
@@ -210,7 +211,7 @@ class Trainer:
                 raise ValueError("model_name cannot be a tuning override")
             model_config.update(overrides)
             if uses_quantization and isinstance(model_config.get(self.dataset_name), Mapping):
-                # Quantized models read the dataset mapping, so apply overrides there too.
+                # Apply shared and dataset-specific overrides to the quantized model settings.
                 shared_overrides = dict(overrides)
                 dataset_overrides = shared_overrides.pop(self.dataset_name, {})
                 model_config[self.dataset_name] = {
@@ -224,6 +225,8 @@ class Trainer:
     def _create_optimizer(
         self, *, use_gan_phases: bool, use_training_weight_decay: bool
     ) -> Tuple[torch.optim.Optimizer, Tuple[AlternatingPhase, ...]]:
+        """Build the optimizer and any model-specific alternating update phases."""
+
         if not use_gan_phases:
             optimizer = build_optimizer(
                 self.model,

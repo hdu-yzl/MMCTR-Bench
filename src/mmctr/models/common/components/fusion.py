@@ -263,8 +263,10 @@ class LowRankFusion(ModalityFusion):
         for name, factor in zip(self.features, self.factors):
             value = checked[name]
             ones = torch.ones(*value.shape[:-1], 1, dtype=value.dtype, device=value.device)
+            # Prepend a constant feature for the lower-order terms in tensor fusion.
             augmented = torch.cat([ones, value], dim=-1)
             terms.append(torch.einsum("rdo,...d->...ro", factor, augmented))
+        # Multiply modality factors at each rank and output coordinate.
         product = torch.stack(terms, dim=0).prod(dim=0)
         fused = (product * self.fusion_weights.unsqueeze(-1)).sum(dim=-2) + self.fusion_bias
         return FusionOutput(fused)

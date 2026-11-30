@@ -4,6 +4,8 @@ import torch
 
 
 def last_valid_token(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    """Select the last unmasked token per row; return zeros for empty histories."""
+
     positions = torch.arange(mask.shape[1], device=mask.device).unsqueeze(0)
     positions = positions.expand(mask.shape[0], -1).masked_fill(~mask, -1)
     indices = positions.max(dim=1).values

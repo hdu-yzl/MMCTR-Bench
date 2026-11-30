@@ -42,6 +42,7 @@ def binary_classification_metrics(labels: np.ndarray, probabilities: np.ndarray)
     if np.any(probabilities < 0.0) or np.any(probabilities > 1.0):
         raise ContractError("probabilities must be within [0, 1]")
     epsilon: float = float(np.finfo(np.float64).eps)
+    # Clip probabilities to the open interval (0, 1) before metric calculation.
     clipped = np.clip(probabilities.astype(np.float64), epsilon, 1.0 - epsilon)
     return BinaryMetrics(
         auc=float(metrics.roc_auc_score(labels, clipped)),

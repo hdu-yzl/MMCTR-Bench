@@ -23,6 +23,7 @@ class EarlyStopping:
     def step(self, value: float, epoch: int) -> bool:
         """Record a value and return whether it is a new best."""
 
+        # Ties consume patience and preserve the earlier validation winner.
         improved = self.best is None or value > self.best + self.min_delta
         if improved:
             self.best = float(value)

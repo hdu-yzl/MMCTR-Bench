@@ -34,7 +34,7 @@ def _field_arrays(root, split, field):
                 "item_ids": "item_index",
                 "history_ids": "history_item_index",
             }.get(field, field)
-            # Exactly the loader's layout order; item offsets do not affect support counts.
+            # Traverse interaction shards in loader layout order.
             for shard in layout["splits"][split]:
                 yield np.load(root / shard["path"] / (name + ".npy"), mmap_mode="r")
             return

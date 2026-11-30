@@ -17,7 +17,7 @@ from mmctr.data.manifest import DatasetManifest
 from .preprocessing import validate_ebnerd
 
 VERSION = "ebnerd-small-canonical-v3"
-# Fixed, namespaced hashing does not fit vocabularies or statistics on held-out data.
+# Hash categorical values into fixed, field-specific buckets.
 ARTICLE_GROUPS = (
     ("category", 32),
     ("subcategory", 32),
@@ -151,6 +151,8 @@ def article_vector(row):
 
 
 def history_profile(row, articles, cached=None):
+    """Aggregate article attributes and activity statistics over a user's fixed history."""
+
     ids = row["article_id_fixed"]
     times = np.asarray([timestamp(t) for t in row["impression_time_fixed"]], dtype=np.int64)
     if not len(ids) or len(times) != len(ids) or (times <= 0).any():
@@ -230,7 +232,7 @@ def enrich_ebnerd(source_dir, raw_dir, output_dir):
     parent = validate_ebnerd(source)
     if parent.version not in ("ebnerd-small-canonical-v1", "ebnerd-small-canonical-v2"):
         raise ContractError("enrichment requires an unenriched parent")
-    # Match the exact raw source snapshot previously audited by the parent.
+    # Check raw source hashes against the parent manifest.
     for relative, expected in parent.metadata["source_sha256"].items():
         if sha256_file(raw / relative) != expected:
             raise ContractError("enrichment source hash mismatch: " + relative)
@@ -275,7 +277,7 @@ def enrich_ebnerd(source_dir, raw_dir, output_dir):
                 profile_index = np.zeros(len(unique), dtype=np.int64)
                 frequency = np.zeros(len(impression_ids), dtype=np.float32)
                 found = set()
-                # Map each event using impression identity, never candidate order as a feature.
+                # Match candidate rows to raw events by impression ID.
                 frequencies = {}
                 for r in rows(raw / "ebnerd_small" / official / "behaviors.parquet"):
                     iid = int(r["impression_id"])

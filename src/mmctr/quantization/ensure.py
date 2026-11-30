@@ -31,7 +31,7 @@ def artifact_problem(model: str, config: Mapping, data: Mapping, root: Path) -> 
 
 
 def _missing_rq_modalities(config: Mapping, data: Mapping, root: Path) -> List[str]:
-    """Check each QARM modality separately so valid codebooks can be reused."""
+    """Return QARM modalities with missing or invalid codebook artifacts."""
     missing_modalities: List[str] = []
     for modality in data["use_mm_features"]:
         if modality == "id":
@@ -122,6 +122,7 @@ def ensure_quantizers(
     else:
         root.mkdir(parents=True, exist_ok=True)
         with (root / (".prepare-" + dataset + ".lock")).open("a") as lock:
+            # Hold the dataset preparation lock while checking and fitting required quantizers.
             fcntl.flock(lock, fcntl.LOCK_EX)
             prepare()
 

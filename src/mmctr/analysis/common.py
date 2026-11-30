@@ -172,7 +172,7 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
         }
 
     try:
-        # Automated arms never use one another's test outcomes for selection.
+        # Tune each experiment arm independently on validation AUC.
         treatment = run_arm("treatment", settings, attach, final_evaluator)
         baseline = run_arm("control", [{}], None, None) if paired else None
         report = {"protocol": protocol, "treatment": treatment, "control": baseline}

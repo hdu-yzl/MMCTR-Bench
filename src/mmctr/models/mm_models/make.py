@@ -51,6 +51,8 @@ class MAKE(_SequenceMultimodalModel):
         )
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Combine target-aware history attention with similarity-bin counts."""
+
         target = self.modal_fusion(self.project_target(batch)).fused
         history = self.modal_fusion(self.project_history(batch)).fused
         history = apply_sequence_mask(history, batch.history_mask)

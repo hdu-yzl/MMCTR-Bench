@@ -30,6 +30,7 @@ class BinaryClassificationEvaluator:
             labels.append(device_batch.labels.detach().cpu().numpy())
         if not probabilities:
             return binary_classification_metrics(np.array([]), np.array([]))
+        # Compute split-level metrics from the concatenated labels and probabilities.
         return binary_classification_metrics(
             np.concatenate(labels).astype(np.float64),
             np.concatenate(probabilities).astype(np.float64),

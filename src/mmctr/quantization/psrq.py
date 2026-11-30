@@ -20,7 +20,7 @@ from .artifacts import (
 
 @dataclass(frozen=True)
 class PSRQOutput:
-    """Named pretraining output, deliberately separate from CTR ``ModelOutput``."""
+    """Quantizer outputs containing losses, discrete codes and reconstructed features."""
 
     losses: Mapping[str, torch.Tensor]
     codes: Mapping[str, torch.Tensor]
@@ -83,6 +83,7 @@ class _VectorQuantizer(torch.nn.Module):
         commitment_loss = functional.mse_loss(quantized.detach(), values)
         codebook_loss = functional.mse_loss(quantized, values.detach())
         loss = codebook_loss + self.commitment * commitment_loss
+        # Use quantized values in the forward pass and identity gradients for the input.
         straight_through = values + (quantized - values).detach()
         return straight_through, loss, indices.reshape(values.shape[:-1])
 
@@ -128,6 +129,7 @@ class _ProgressiveResidualQuantizer(torch.nn.Module):
         for level_index, quantizer in enumerate(self.levels):
             quantizer_input = residual
             if level_index:
+                # Condition each later quantizer on the residual and the accumulated reconstruction.
                 quantizer_input = torch.cat([residual, prefix], dim=-1)
             contribution, loss, indices = quantizer(quantizer_input)
             if level_index:
@@ -266,6 +268,8 @@ class PSRQPretrainer(torch.nn.Module):
                 raise ContractError("PSRQ features must use floating dtypes")
 
     def forward(self, features: Mapping[str, torch.Tensor]) -> PSRQOutput:
+        """Reconstruct individual modalities and their concatenation; return codes and losses."""
+
         self._validate_features(features, 2)
         losses: Dict[str, torch.Tensor] = {}
         codes: Dict[str, torch.Tensor] = {}
@@ -290,6 +294,8 @@ class PSRQPretrainer(torch.nn.Module):
     def encode_items(
         self, features: Mapping[str, torch.Tensor]
     ) -> Tuple[Dict[str, torch.Tensor], torch.Tensor]:
+        """Return per-modality and joint item codes, each ending in n_levels."""
+
         self._validate_features(features, 2)
         codes = {
             name: self._modality_model(name).encode(features[name]) for name in self.modalities
@@ -299,6 +305,8 @@ class PSRQPretrainer(torch.nn.Module):
 
     @torch.no_grad()
     def encode_history(self, features: Mapping[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        """Flatten history rows for encoding and reshape each code tensor to [B, L, levels]."""
+
         self._validate_features(features, 3)
         first = features[self.modalities[0]]
         batch_size, sequence_length = first.shape[:2]

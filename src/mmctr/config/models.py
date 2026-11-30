@@ -87,11 +87,7 @@ def _write_model_yaml(destination: Path, payload: Dict[str, Any]) -> None:
 
 
 def write_model_config(selection_path: Path, directory: Path) -> Path:
-    """Atomically publish a frozen validation winner, never test metrics or runtime paths.
-
-    Each pair has its own file, so independent searches do not overwrite each other's
-    parameters. A later successful search for the same pair replaces that pair's defaults.
-    """
+    """Atomically write a frozen validation winner to its dataset/model YAML file."""
 
     selection_path = Path(selection_path).resolve()
     selection_bytes = selection_path.read_bytes()
@@ -140,6 +136,7 @@ def write_model_config(selection_path: Path, directory: Path) -> Path:
     if destination.exists():
         previous = load_model_config(directory, dataset, model)
         if "pretraining" in previous:
+            # Copy the existing quantizer pretraining settings into the updated model file.
             payload["pretraining"] = previous["pretraining"]
     _write_model_yaml(destination, payload)
     return destination

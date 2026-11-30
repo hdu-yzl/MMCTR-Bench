@@ -147,6 +147,7 @@ class MB(_PooledMultimodalModel):
             gradient = torch.autograd.grad(
                 torch.nn.functional.mse_loss(embedding, target), adversarial
             )[0]
+            # Take a sign-gradient step toward the negative embedding within the input epsilon box.
             adversarial = torch.clamp(
                 adversarial - self.pgd_step_size * gradient.sign(),
                 initial - self.adversarial_epsilon,
@@ -201,6 +202,8 @@ class MB(_PooledMultimodalModel):
         return self.balance_weight * torch.relu(sensitive_margin - insensitive_margin).mean()
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Combine ID and modality scores with the training-only modality-balance loss."""
+
         projected_target = self.project_target(batch)
         projected_history = self.project_history(batch)
         raw_user, user_id, item_id, pair_id = self._raw_ids(batch)

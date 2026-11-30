@@ -32,6 +32,8 @@ class _PooledIdBaseline(BaseSeqModel):
         self.embedding = FeatureEmbedding(int(data_config["id_feature_num"]) + 1, self.latent_dim)
 
     def encode_ids(self, batch: Batch) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Return projected user/item fields and mean-pooled history, each shaped [B, D]."""
+
         try:
             item_ids = batch.item_features["id"]
             history_ids = batch.history_features["id"]

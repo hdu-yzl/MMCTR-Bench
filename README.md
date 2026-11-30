@@ -5,7 +5,7 @@ Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for 
 Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
 Xiuqiang He, Zhong Ming.
 
-**Please cite our paper if you use this code. Thanks!** See [CITATION.cff](CITATION.cff).
+**Please cite our paper if you use this code. Thanks!**
 
 ## Requirements
 
@@ -65,7 +65,7 @@ Add `--dry-run` to preview settings; results are saved under `outputs/analysis/`
 
 ## Models
 
-The benchmark includes five ID-only baselines, 16 multimodal methods and two DNN variants; see [model descriptions and references](docs/models.md).
+The benchmark includes five ID-only baselines, 16 multimodal methods; see [model descriptions and references](docs/models.md).
 Use the listed names with `--model`, or `--models dmf,qarm,psrq` to train a subset.
 
 ```bash
@@ -189,9 +189,6 @@ See the [evaluation protocol](docs/benchmark-protocol.md); individual runs may v
 </details>
 <!-- MAIN_TABLE_SNAPSHOT_END -->
 
-## Diagnostic Experiments
-
-Diagnostic experiments are being organized and are not included in the current release.
 
 ## Contact
 

@@ -102,6 +102,8 @@ class ItemFeatureStore:
         object.__setattr__(self, "features", MappingProxyType(copied))
 
     def gather(self, feature: str, item_indices: Union[Sequence[int], np.ndarray]) -> np.ndarray:
+        """Gather one named feature using item indices of arbitrary shape."""
+
         try:
             values = self.features[feature]
         except KeyError as error:

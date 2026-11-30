@@ -74,6 +74,7 @@ class _StochasticReverseFusion(torch.nn.Module):
 
     def _diffuse(self, values: torch.Tensor, step: int) -> torch.Tensor:
         alpha = self.alphas[step]
+        # Evaluation applies coefficient scaling without sampling diffusion noise.
         if not self.training:
             return values * torch.sqrt(alpha + self.epsilon)
         noise = torch.randn_like(values)
@@ -99,8 +100,7 @@ class _StochasticReverseFusion(torch.nn.Module):
         prediction = self.attention[target_name](target, aggregated)
         alpha = self.alphas[step]
         alpha_bar = self.alpha_bars[step + 1]
-        # This DDPM-style update removes the predicted cross-modal noise while
-        # epsilon clamps keep the early reverse steps numerically well-defined.
+        # Subtract the predicted cross-modal noise and rescale by the diffusion coefficient.
         denominator = torch.sqrt(torch.clamp(alpha, min=self.epsilon))
         factor = (1.0 - alpha) / torch.sqrt(torch.clamp(1.0 - alpha_bar, min=self.epsilon))
         return (target - factor * prediction) / denominator
@@ -263,6 +263,8 @@ class Diff_MSIN(_SequenceMultimodalModel):
         return target_specific, sequence_specific, target_shared, sequence_shared
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Mix specific/shared experts, synthesize modalities and score gated interests."""
+
         target = self.project_target(batch)
         history = self.project_history(batch)
         target_specific, sequence_specific, target_shared, sequence_shared = self._expert_outputs(
@@ -270,6 +272,7 @@ class Diff_MSIN(_SequenceMultimodalModel):
         )
         target_shared_mean = sum(target_shared.values()) / len(self.feature_names)
         sequence_shared_mean = sum(sequence_shared.values()) / len(self.feature_names)
+        # Penalize similarity between specific experts and reward similarity between shared experts.
         contrastive = (
             _mean_pairwise_cosine(target_specific, self.feature_names)
             - _mean_pairwise_cosine(target_shared, self.feature_names)

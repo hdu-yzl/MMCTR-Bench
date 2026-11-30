@@ -141,6 +141,7 @@ class EM3(_SequenceMultimodalModel):
     def _content_item_loss(self, content: torch.Tensor, item_id: torch.Tensor) -> torch.Tensor:
         content_to_item = torch.matmul(content, item_id.transpose(0, 1))
         content_to_item = content_to_item / self.cic_temperature
+        # Matching content and ID rows form the diagonal positive pairs.
         labels = torch.arange(content.shape[0], device=content.device)
         return (
             torch.nn.functional.cross_entropy(content_to_item, labels)
@@ -148,10 +149,13 @@ class EM3(_SequenceMultimodalModel):
         ) / 2.0
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Encode modality queries and return CTR logits plus content-ID contrastive loss."""
+
         target_features = self.project_target(batch)
         history_features = self.project_history(batch)
         target_tokens = torch.stack([target_features[name] for name in self.feature_names], dim=1)
         history_tokens = torch.stack([history_features[name] for name in self.feature_names], dim=2)
+        # Treat each history position as one modality-token set: [B * L, M, D].
         flat_history = history_tokens.reshape(
             batch.batch_size * batch.sequence_length,
             len(self.feature_names),

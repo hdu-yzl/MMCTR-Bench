@@ -47,12 +47,14 @@ def tokens(value):
 
 
 def categorical_bag(value, vocabulary, missing, unknown, width=BAG_WIDTH):
+    """Encode a categorical field as a fixed-width bag of vocabulary IDs."""
+
     result = np.zeros(width, dtype=np.int64)
     values = tokens(value)
     if not values:
         result[0] = missing
     else:
-        # No hash collisions; unknown and missing are distinct from padding.
+        # Reserve separate field IDs for unknown values, missing values and padding.
         mapped = list(dict.fromkeys(vocabulary.get(v, unknown) for v in values))
         result[: min(len(mapped), width)] = mapped[:width]
     return result
@@ -74,6 +76,8 @@ def numeric_values(dense):
 
 
 def numeric_ids(values, offsets):
+    """Map numeric bins into their field-specific ID ranges."""
+
     if not np.isfinite(values).all():
         raise ContractError("non-finite numeric feature before bucketization")
     return np.searchsorted(np.asarray(EDGES), values, side="right") + np.asarray(offsets)
@@ -98,7 +102,7 @@ def _load_history_categories(raw_path: Path, articles):
                     counters[name].update(tokens(article.get(name)))
             user_categories[user_id] = {}
             for name, counts in counters.items():
-                # Break frequency ties lexically so the encoded history is reproducible.
+                # Sort by descending frequency, then lexically for tied counts.
                 ranked_values = sorted(counts.items(), key=lambda entry: (-entry[1], entry[0]))
                 user_categories[user_id][name] = [value for value, _ in ranked_values[:BAG_WIDTH]]
         profile_categories[source_split] = user_categories

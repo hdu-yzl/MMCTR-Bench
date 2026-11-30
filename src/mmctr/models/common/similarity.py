@@ -16,6 +16,8 @@ class SimilarityTiers(torch.nn.Module):
         )
 
     def forward(self, scores: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        """Count valid history scores in each similarity bin, returning [B, tier_count]."""
+
         indices = torch.bucketize(scores, self.boundaries, right=False)
         indices = torch.clamp(indices - 1, 0, self.tier_count - 1)
         counts = scores.new_zeros((scores.shape[0], self.tier_count))

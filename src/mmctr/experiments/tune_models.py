@@ -83,7 +83,7 @@ def commands_for(args: argparse.Namespace) -> List[List[str]]:
     commands = []
     for dataset in datasets:
         for model in models:
-            # Validate every pair before starting the first expensive search.
+            # Validate all requested dataset/model pairs before running searches.
             load_model_config(args.model_config_dir, dataset, model)
             command = [
                 sys.executable,

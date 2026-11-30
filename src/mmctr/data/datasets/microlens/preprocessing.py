@@ -82,6 +82,8 @@ def _write_item_store(source: Path, output: Path) -> Mapping[str, int]:
 
 
 def _pad_and_shift(histories, sequence_length: int, item_count: int) -> np.ndarray:
+    """Keep the latest history IDs, left-pad with zeros and offset non-padding IDs."""
+
     result = np.zeros((len(histories), sequence_length), dtype=np.int64)
     for row, raw_history in enumerate(histories):
         selected = list(raw_history)[-sequence_length:]
@@ -128,6 +130,8 @@ def _write_splits(
     seed: int,
     item_count: int,
 ) -> Mapping[str, SplitStatistics]:
+    """Assign source rows to seeded 80/10/10 splits and write their interaction arrays."""
+
     parquet = pq.ParquetFile(source)
     sample_count = parquet.metadata.num_rows
     train_count = int(sample_count * 0.8)
@@ -137,8 +141,7 @@ def _write_splits(
         "val": val_boundary - train_count,
         "test": sample_count - val_boundary,
     }
-    # Split complete source rows, including their already-built histories; rebuilding a
-    # user history after random assignment would leak interactions across these splits.
+    # Assign complete source rows and their supplied histories to train/val/test.
     assignments = np.concatenate(
         [np.full(counts[name], index, dtype=np.uint8) for index, name in enumerate(SPLIT_NAMES)]
     )

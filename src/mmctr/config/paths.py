@@ -35,7 +35,7 @@ def _absolute_path(value: Any, field: str, issues: list) -> Optional[Path]:
 
 @dataclass(frozen=True)
 class LocalPaths:
-    """Validated paths that are intentionally excluded from version control."""
+    """Validated machine-local dataset and output paths."""
 
     datasets: Mapping[str, Path]
     output_root: Optional[Path] = None
@@ -136,6 +136,7 @@ def resolve_dataset_config(
             ["dataset config name {!r} does not match {!r}".format(configured_name, name)]
         )
 
+    # Copy the dataset settings and apply the selected local path override.
     resolved = deepcopy(dict(dataset_config))
     override = local_paths.datasets.get(name) if local_paths else None
     if override is not None:

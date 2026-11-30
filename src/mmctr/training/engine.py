@@ -107,6 +107,8 @@ class TrainingEngine:
         self._resume_metadata: Dict[str, Any] = {}
 
     def train_epoch(self, batches, epoch: int) -> EpochResult:
+        """Optimize one pass over canonical batches and return the sample-weighted mean loss."""
+
         self.model.train()
         started_at = time.perf_counter()
         total_loss = 0.0
@@ -121,6 +123,7 @@ class TrainingEngine:
             if output.batch_size != device_batch.batch_size:
                 raise ContractError("model output and batch sizes do not match")
             loss = self.criterion(output.logits, device_batch.labels)
+            # Add the weighted model auxiliary losses to the binary classification loss.
             loss = loss + output.auxiliary_loss(self.auxiliary_loss_weights)
             loss.backward()
             if self.gradient_clip_norm is not None:
@@ -128,6 +131,7 @@ class TrainingEngine:
             self.optimizer.step()
             batch_loss = self._step_alternating_phases(device_batch, epoch, loss.detach())
             samples = device_batch.batch_size
+            # Accumulate the batch mean loss weighted by its sample count.
             total_loss += float(batch_loss.item()) * samples
             total_samples += samples
             batch_count += 1
@@ -253,6 +257,7 @@ class TrainingEngine:
                 break
         if stopper.best is None or stopper.best_epoch is None:
             raise RuntimeError("training completed without a validation result")
+        # Load the weights with the highest validation AUC.
         self.checkpoints.restore("best", self.model, map_location=self.device)
         return RunResult(
             run_id=run_id,

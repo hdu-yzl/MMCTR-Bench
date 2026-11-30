@@ -24,6 +24,8 @@ class LMF(_PooledMultimodalModel):
         self.dnn, self.out_put = self.make_predictor(output_dim * 2)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
+        """Apply low-rank fusion to each history token, then pool valid tokens."""
+
         target = self.target_fusion(self.project_target(batch)).fused
         history_tokens = self.history_fusion(self.project_history(batch)).fused
         history = self.masked_pool(history_tokens, batch.history_mask)

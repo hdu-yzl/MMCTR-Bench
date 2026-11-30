@@ -73,6 +73,7 @@ def build_histories(
                 history_length=len(values),
             )
         )
+        # Append positive feedback after recording the current event's history.
         if record.label == float(positive_label):
             history.append(record.item_index)
     return output
