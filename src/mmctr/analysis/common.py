@@ -4,6 +4,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -15,6 +16,34 @@ from .comparison import compare_auc
 DATASETS = ("antm2c", "microlens", "tiktok", "ebnerd")
 ALIGNMENT_WEIGHTS = (0.001, 0.005, 0.01, 0.05, 0.1)
 MASK_RATES = (0.1, 0.3, 0.5, 0.7)
+
+
+def _nonnegative_float(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("must be finite and >= 0")
+    return number
+
+
+def _learning_rate(value: str) -> float:
+    number = _nonnegative_float(value)
+    if number == 0:
+        raise argparse.ArgumentTypeError("must be > 0")
+    return number
+
+
+def _dropout(value: str) -> float:
+    number = _nonnegative_float(value)
+    if number >= 1:
+        raise argparse.ArgumentTypeError("must be < 1")
+    return number
+
+
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return number
 
 
 def parser_for(description: str, *, datasets=DATASETS) -> argparse.ArgumentParser:
@@ -33,18 +62,34 @@ def parser_for(description: str, *, datasets=DATASETS) -> argparse.ArgumentParse
     parser.add_argument(
         "--model-config-dir", type=Path, help="parameter root (default: configs/models)"
     )
+    parameters = parser.add_argument_group(
+        "parameter overrides", "Override --config and model YAML"
+    )
+    parameters.add_argument("--lr", type=_learning_rate, help="learning rate")
+    parameters.add_argument("--l2", type=_nonnegative_float, help="optimizer weight decay")
+    parameters.add_argument("--dropout", type=_dropout, help="CTR model dropout probability")
+    parameters.add_argument("--batch-size", type=_positive_int, help="examples per batch")
+    parameters.add_argument("--max-epochs", type=_positive_int, help="maximum training epochs")
+    parameters.add_argument(
+        "--early-stop-patience", type=_positive_int, help="epochs without validation improvement"
+    )
     parser.add_argument("--output-root", type=Path, default=Path("outputs/analysis"))
     parser.add_argument("--run-id", help="optional unique experiment directory name")
-    parser.add_argument("--dry-run", action="store_true", help="show the plan without training")
     return parser
 
 
-def _overrides(path):
+def _overrides(args: argparse.Namespace) -> Dict[str, Any]:
     from mmctr.config import load_yaml_mapping
 
-    data = load_yaml_mapping(path) if path else {}
+    data = load_yaml_mapping(args.config) if args.config else {}
     if set(data) - {"model", "training"} or any(not isinstance(v, dict) for v in data.values()):
         raise ContractError("analysis --config accepts only model/training mappings")
+    for key in ("lr", "l2", "batch_size", "max_epochs", "early_stop_patience"):
+        value = getattr(args, key, None)
+        if value is not None:
+            data.setdefault("training", {})[key] = value
+    if args.dropout is not None:
+        data.setdefault("model", {})["dropout"] = args.dropout
     return data
 
 
@@ -59,7 +104,7 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
     from mmctr.models.common.registry import model_spec
 
     model_name = model_spec(args.model).name
-    overrides = _overrides(args.config)
+    overrides = _overrides(args)
     if not settings:
         raise ContractError("analysis requires at least one setting")
     protocol = {
@@ -77,9 +122,6 @@ def execute(args, family, settings, attach=None, final_evaluator=None, *, paired
         "native_control": paired,
         "search": "alignment_weight_only" if family == "alignment" else "fixed_configuration",
     }
-    if args.dry_run:
-        print(json.dumps(protocol, indent=2))
-        return None
     from mmctr.cli.app import _configure_threads
 
     _configure_threads(args.num_threads)

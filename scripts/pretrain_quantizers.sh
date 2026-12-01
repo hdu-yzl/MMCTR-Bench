@@ -12,7 +12,6 @@ Options:
   --gpu ID             CUDA device used by PSRQ (default: 0)
   --python PATH        Python interpreter (default: MMCTR_PYTHON or active environment)
   --num-threads N      CPU threads per pretrainer (default: 8)
-  --dry-run            Validate and print commands without fitting artifacts
   -h, --help           Show this help
 EOF
 }
@@ -25,10 +24,6 @@ validate_name dataset "$dataset"
 for quantizer in rq psrq; do
   command=("$python_bin" -m "mmctr.quantization.${quantizer}_entrypoint" --dataset-name "$dataset")
   [[ "$quantizer" != psrq ]] || command+=(--cuda "$gpu")
-  if ((dry_run)); then
-    print_command "${command[@]}"
-  else
-    printf 'Fitting %s artifacts for %s\n' "$quantizer" "$dataset"
-    "${command[@]}"
-  fi
+  printf 'Fitting %s artifacts for %s\n' "$quantizer" "$dataset"
+  "${command[@]}"
 done

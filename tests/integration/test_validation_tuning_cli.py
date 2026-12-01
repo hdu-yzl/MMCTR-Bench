@@ -405,7 +405,9 @@ def test_tune_cli_uses_validation_trials_and_tests_only_frozen_winner(
     assert metadata["parameter_selection"]["run_id"] == selected["selected_run_id"]
 
 
-def test_write_back_opt_out_failed_search_and_retuning(tmp_path, isolated_project_config):
+def test_failed_search_preserves_parameters_and_retuning_updates_them(
+    tmp_path, isolated_project_config
+):
     _, catalog, config = prepare_fixture(tmp_path)
     candidates = tmp_path / "candidates.yaml"
     candidate = {
@@ -437,13 +439,8 @@ def test_write_back_opt_out_failed_search_and_retuning(tmp_path, isolated_projec
         "1",
     ]
     saved_path = isolated_project_config / "configs/models/tiktok/dnn.yaml"
-    original = saved_path.read_bytes()
-    assert main(base + ["--study-id", "skip", "--no-write-back"]) == 0
-    assert saved_path.read_bytes() == original
     assert main(base + ["--study-id", "publish"]) == 0
     before = saved_path.read_bytes()
-    assert main(base + ["--study-id", "skip-existing", "--no-write-back"]) == 0
-    assert saved_path.read_bytes() == before
 
     candidate["training"]["lr"] = -1
     candidates.write_text(yaml.safe_dump({"candidates": [candidate]}))

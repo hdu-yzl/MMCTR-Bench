@@ -101,15 +101,10 @@ def test_partial_rq_recovery_preserves_valid_modalities(project, damage):
     assert not psrq_artifact_path(root, "tiktok").exists()
 
 
-def test_dry_run_and_non_quantized_selection_never_fit_or_write(project, capsys):
+def test_non_quantized_selection_never_fits_or_writes(project):
     root, _, _, calls = project
     ensure.ensure_quantizers("tiktok", ["dnn"])
-    assert not root.exists()
-    ensure.ensure_quantizers("tiktok", ["psrq"], cuda=3, dry_run=True)
     assert not calls and not root.exists()
-    output = capsys.readouterr().out
-    assert "--cuda 3" in output
-    assert "rq_entrypoint" not in output.replace("psrq_entrypoint", "")
 
 
 def test_psrq_incomplete_state_is_refitted_without_rq(project):

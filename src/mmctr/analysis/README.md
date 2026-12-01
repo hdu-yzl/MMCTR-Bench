@@ -1,51 +1,63 @@
 # Analysis
 
-Each run selects one model, dataset and seed; defaults are AntM2C, seed 2025 and GPU 0.
-Run from the repository root after the main [environment setup](../../../README.md#requirements).
+Run from the repository root. Defaults: AntM2C, seed 2025, GPU 0.
+Prepare [QARM/PSRQ quantizers](../../../configs/models/README.md#quantizers) before using those models.
+
+## Usage
+
+Alignment and fusion support multimodal models; cold-start and robustness support all registered models.
+Cold-start uses AntM2C or EB-NeRD; the other experiments support all four datasets.
 
 ```bash
-python -m mmctr.analysis.alignment.run --model dmf --method cosine
-python -m mmctr.analysis.fusion.run --model make --method maf
-python -m mmctr.analysis.cold_start.run --model psrq
-python -m mmctr.analysis.robustness.run --model simcen --probability 0.3
+python -m mmctr.analysis.alignment.run --model dmf --method cosine --lr 1e-3 --l2 1e-5
+python -m mmctr.analysis.fusion.run --model make --method maf --lr 1e-4 --dropout 0.1
+python -m mmctr.analysis.cold_start.run --model psrq --regime both --batch-size 512
+python -m mmctr.analysis.robustness.run --model simcen --probability 0.3 --lr 1e-4
 ```
 
-## Experiments
+## Experiment Options
 
-Choose one family below; alignment and fusion require multimodal models, while cold-start and robustness accept all registered models.
-Prepare dataset-matched quantizers before using QARM or PSRQ.
-
-| Family | Settings | Evaluation |
-|---|---|---|
-| [Alignment](alignment/README.md) | `kl`, `infonce`, `cosine`, `mmd`, `adv` | Select the loss coefficient on validation; compare with a native control. |
-| [Fusion](fusion/README.md) | `cat`, `dmf`, `dta`, `fq-former`, `lmf`, `maf`, `mtfn`, `simcen`, `src` | Compare one operator with a native control; record structural adaptations. |
-| [Cold start](cold_start/README.md) | AntM2C/EB-NeRD; `--regime few`, `zero`, or `both` | Evaluate the same selected weights on full and subset test populations. |
-| [Robustness](robustness/README.md) | `--probability 0.1`, `0.3`, `0.5`, or `0.7` | Retrain with missing modalities and compare with a complete-input control. |
-
-## Settings
-
-Use `--dataset`, `--seed`, `--cuda` (`-1` for CPU), and `--dry-run`; `--help` lists all options.
-Runs read model files such as `configs/models/antm2c/dmf.yaml`. Select another parameter root with
-`--model-config-dir` or dataset catalog with `--dataset-config`.
-For per-run overrides, `--config` accepts a YAML file containing `model` and/or `training` mappings.
-
-## Selection and outputs
-
-Freeze baseline settings with the regular tuner first: alignment selects only its coefficient, and other families use fixed settings with validation early stopping.
-Paired runs train their controls independently with the same seed and budget; test results never select parameters, and selected weights stay in memory.
-
-Each run gets a new directory under its experiment, dataset and model, for example `outputs/analysis/fusion/antm2c/make/`.
-Treatment and control runs use the `treatment/` and `control/` subdirectories. Fixed settings use one training run per arm; only searches create trial histories and frozen-selection files. The final report includes each arm’s validation selection and metrics.
-
-`protocol.json` records settings and source/data fingerprints; `result.json` and `result.csv` contain metrics and comparisons, and `status.json` records completion or failure.
-
-| Result field | Meaning |
+| Experiment | Options |
 |---|---|
-| `relative_change_percent` | Positive means improvement relative to the comparator AUC. |
-| `relative_drop_percent` | Positive means degradation relative to the comparator AUC. |
-| Subset AUC `null` | Empty or single-class subset; counts and the reason are retained. |
+| Alignment | `--method kl/infonce/cosine/mmd/adv`; optional `--weight 0.001/0.005/0.01/0.05/0.1` (otherwise selected on validation). |
+| Fusion | `--method cat/dmf/dta/fq-former/lmf/maf/mtfn/simcen/src`; optional `--operator-config` YAML for fusion settings. |
+| Cold start | `--regime few/zero/both` (default: `both`). |
+| Robustness | `--probability 0.1/0.3/0.5/0.7`; optional `--modalities text image` and `--mask-seed` (default: 2025). |
 
-## Efficiency
+## Common Options
 
-[efficiency.py](efficiency.py) provides the Python timing API with warm-up, CUDA synchronization and report serialization.
-Use a fixed batch size, device and measurement window when comparing models.
+Parameter priority: command line > `--config` > model YAML. Treatment and control use the same parameter overrides.
+
+| Option | Usage |
+|---|---|
+| `--model` | Required; see the [model list](../../../configs/models/README.md#models). |
+| `--dataset` | `antm2c`, `microlens`, `tiktok`, or `ebnerd`. |
+| `--lr`, `--l2`, `--dropout` | Learning rate (>0), weight decay (≥0), dropout ([0, 1)). |
+| `--batch-size`, `--max-epochs`, `--early-stop-patience` | Batch size, training limit and early stopping; positive integers. |
+| `--seed`, `--cuda`, `--num-threads` | Defaults: 2025, 0, 1; `--cuda -1` selects CPU. |
+| `--config` | YAML overrides with `model` and/or `training` mappings. |
+| `--model-config-dir`, `--dataset-config` | Custom model directory or dataset catalog. |
+| `--output-root`, `--run-id` | Output directory (default: `outputs/analysis`) and optional unique run name. |
+
+```bash
+python -m mmctr.analysis.fusion.run --dataset tiktok --model make --method maf \
+  --lr 1e-3 --l2 1e-5 --dropout 0.1 --batch-size 512 \
+  --max-epochs 20 --early-stop-patience 5 --cuda 0
+```
+
+## Tuning
+
+Tune parameters for the best validation AUC, then run analysis with the saved settings.
+Select parameters using validation scores only; analysis commands do not update model YAMLs.
+
+```bash
+bash scripts/tune.sh --datasets antm2c --models make --max-trials 20 --max-gpu-hours 4 --cuda 0
+python -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf
+```
+
+## Outputs
+
+Results: `outputs/analysis/<experiment>/<dataset>/<model>/<run-id>/result.json` and `result.csv`.
+Fusion reports identify structural adaptations; cold-start reports use `null` AUC for empty or single-class subsets.
+
+Efficiency measurements are available through the Python API in [efficiency.py](efficiency.py).

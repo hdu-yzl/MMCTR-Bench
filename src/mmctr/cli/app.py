@@ -129,14 +129,13 @@ def _run_tune(arguments: argparse.Namespace) -> int:
         max_gpu_hours=arguments.max_gpu_hours,
         max_hours=arguments.max_hours,
     )
-    if not arguments.no_write_back:
-        from mmctr.config import write_model_config
+    from mmctr.config import write_model_config
 
-        saved = write_model_config(
-            tuner.study_dir / "frozen_selection.json",
-            model_config_dir,
-        )
-        print("Updated model parameters in {}".format(saved), file=sys.stderr)
+    saved = write_model_config(
+        tuner.study_dir / "frozen_selection.json",
+        model_config_dir,
+    )
+    print("Updated model parameters in {}".format(saved), file=sys.stderr)
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
@@ -211,9 +210,6 @@ def _add_tune_arguments(parser: argparse.ArgumentParser) -> None:
         "--model-config-dir",
         type=Path,
         help="parameter root for reading and write-back (default: configs/models)",
-    )
-    parser.add_argument(
-        "--no-write-back", action="store_true", help="keep search results without updating defaults"
     )
     parser.add_argument(
         "--max-trials", type=int, default=50, help="attempt limit, including failures"

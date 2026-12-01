@@ -1,12 +1,11 @@
 # Data Preparation
 
-Put inputs under `data/raw/` and processed data under `data/processed/`, each in its dataset subdirectory.
-Run these commands from the repository root after [environment setup](../README.md#requirements).
+Run from the repository root after [environment setup](../README.md#requirements).
+Inputs: `data/raw/<dataset>/`; output: `data/processed/<dataset>/`.
 
 ## AntM2C
 
-Source: [ATEC](https://www.atecup.cn/OfficalDataSet).
-The converter requires prepared train/validation/test TFRecords and shared feature arrays:
+[ATEC](https://www.atecup.cn/OfficalDataSet): prepare the following TFRecords and feature arrays; allow about 161 GiB for the output.
 
 ```text
 data/raw/antm2c/tfrecords/
@@ -22,12 +21,9 @@ python -m mmctr.data.datasets.antm2c.canonical \
   --source-dir data/raw/antm2c/tfrecords --output-dir data/processed/antm2c
 ```
 
-Allow about 161 GiB for the processed output.
-
 ## MicroLens
 
-Source: [MicroLens](https://github.com/westlake-repl/MicroLens).
-Place `train.parquet` and `item_feature.parquet` in `data/raw/microlens/`.
+[MicroLens](https://github.com/westlake-repl/MicroLens): place `train.parquet` and `item_feature.parquet` in `data/raw/microlens/`.
 
 ```bash
 python - <<'PY'
@@ -40,9 +36,8 @@ PY
 
 ## TikTok
 
-Source: [HKUDS/MMSSL](https://github.com/HKUDS/MMSSL).
-Place `train.json`, `val.json`, `test.json`, `text_feat.npy`, `image_feat.npy`
-and `audio_feat.npy` in `data/raw/tiktok/`.
+[TikTok](https://github.com/HKUDS/MMSSL): place `train.json`, `val.json`, `test.json`,
+`text_feat.npy`, `image_feat.npy` and `audio_feat.npy` in `data/raw/tiktok/`.
 
 ```bash
 python - <<'PY'
@@ -55,8 +50,7 @@ PY
 
 ## EB-NeRD
 
-Download the small dataset and embedding archives from [EB-NeRD](https://recsys.eb.dk/dataset/).
-Extract the seven Parquet files into this layout:
+[EB-NeRD](https://recsys.eb.dk/dataset/): extract the small dataset and embedding archives into this layout:
 
 ```text
 data/raw/ebnerd/
@@ -79,12 +73,15 @@ python -m mmctr.data.datasets.ebnerd --prepare \
 
 ## Data Paths
 
-Dataset paths and feature selections are in `configs/datasets/catalog.yaml`.
-Set a dataset's processed directory with an environment variable:
+Paths and feature selections are in `configs/datasets/catalog.yaml`; each processed directory needs its `manifest.json` and arrays.
+
+| Option | Usage |
+|---|---|
+| `MMCTR_<DATASET>_DATA_DIR` | Override a processed data directory; use an uppercase dataset name. |
+| `--dataset-config` | Select a custom catalog for training, tuning or analysis. |
 
 ```bash
 export MMCTR_TIKTOK_DATA_DIR=data/processed/tiktok
+python -m mmctr.cli train --dataset-name ebnerd --model-name dnn \
+  --dataset-config .tmp/ebnerd-catalog.yaml
 ```
-
-Use `--dataset-config .tmp/ebnerd-catalog.yaml` for a custom catalog. Each processed directory
-must contain its `manifest.json` and data arrays.

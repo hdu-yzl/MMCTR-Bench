@@ -56,7 +56,7 @@ def test_bad_batch_does_not_launch_any_search(arguments, monkeypatch):
         tune_models.main(arguments)
 
 
-def test_dry_run_and_first_failure_do_not_launch_later_searches(monkeypatch):
+def test_first_failure_does_not_launch_later_searches(monkeypatch):
     calls = []
 
     def run(command, **kwargs):
@@ -65,7 +65,5 @@ def test_dry_run_and_first_failure_do_not_launch_later_searches(monkeypatch):
 
     monkeypatch.setattr(tune_models.subprocess, "run", run)
     args = ["--datasets", "tiktok", "--models", "dnn,din"]
-    assert tune_models.main(args + ["--dry-run"]) == 0
-    assert not calls
     assert tune_models.main(args) == 7
     assert len(calls) == 1

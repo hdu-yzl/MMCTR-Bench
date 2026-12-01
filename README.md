@@ -39,7 +39,7 @@ bash scripts/train_all_models.sh --dataset tiktok --gpus 0,1
 ## Tuning
 
 Set the search budget per dataset/model pair; successful tuning writes the validation-selected parameters back to the model YAML.
-Use `--no-write-back` to keep the current parameters or `--dry-run` to preview commands; see [search settings](configs/models/README.md#tuning).
+See [search settings](configs/models/README.md#tuning) for available parameters.
 
 ```bash
 bash scripts/tune.sh --datasets tiktok --models dmf,simcen \
@@ -48,14 +48,18 @@ bash scripts/tune.sh --datasets tiktok --models dmf,simcen \
 
 ## Analysis
 
-Run alignment, fusion, cold-start (AntM2C/EB-NeRD), or missing-modality experiments for one model at a time.
-Add `--dry-run` to preview settings; results are saved under `outputs/analysis/`, with options described in the [analysis guide](src/mmctr/analysis/README.md).
+Run alignment, fusion, cold-start, or missing-modality experiments for one model at a time.
+Results are saved under `outputs/analysis/`; see the [analysis guide](src/mmctr/analysis/README.md) for options and tuning.
 
 ```bash
-python -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine
-python -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf
-python -m mmctr.analysis.cold_start.run --dataset antm2c --model psrq
-python -m mmctr.analysis.robustness.run --dataset antm2c --model simcen --probability 0.3
+python -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine \
+  --lr 1e-3 --l2 1e-5 --dropout 0.1
+python -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf \
+  --lr 1e-4 --l2 1e-6 --batch-size 512
+python -m mmctr.analysis.cold_start.run --dataset antm2c --model psrq \
+  --lr 1e-3 --l2 1e-5 --max-epochs 20 --early-stop-patience 5
+python -m mmctr.analysis.robustness.run --dataset antm2c --model simcen --probability 0.3 \
+  --lr 1e-4 --l2 1e-6 --dropout 0.2
 ```
 
 ## Models

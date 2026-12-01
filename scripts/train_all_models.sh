@@ -15,7 +15,6 @@ Options:
   --python PATH           Python interpreter (default: MMCTR_PYTHON or active environment)
   --output-root PATH      Run output root (default: outputs)
   --num-threads N         CPU threads per training worker (default: 8)
-  --dry-run               Validate and print commands without training
   -h, --help              Show this help
 EOF
 }
@@ -53,15 +52,7 @@ fi
 # Check models and prepare quantizers before any CTR worker starts.
 prepare_command=("$python_bin" -m mmctr.quantization.ensure --dataset-name "$dataset"
   --models "$(IFS=','; echo "${models[*]}")" --cuda "${gpus[0]}" --num-threads "$num_threads")
-((dry_run == 0)) || prepare_command+=(--dry-run)
 "${prepare_command[@]}"
-if ((dry_run)); then
-  for index in "${!models[@]}"; do
-    build_train_command "${models[index]}" "${gpus[index % ${#gpus[@]}]}"
-    print_command "${command[@]}"
-  done
-  exit 0
-fi
 printf 'Training %d model(s) on dataset %s across GPU(s): %s\n' "${#models[@]}" "$dataset" "$gpu_csv"
 worker() {
   local index child=""

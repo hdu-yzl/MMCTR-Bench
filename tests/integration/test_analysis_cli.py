@@ -16,6 +16,84 @@ __all__ = ["isolated_project_config"]
     [
         ("alignment", ["--method", "cosine"]),
         ("fusion", ["--method", "maf"]),
+        ("cold_start", []),
+        ("robustness", ["--probability", "0.3"]),
+    ],
+)
+def test_parameter_overrides_reach_each_experiment(family, extra, tmp_path, monkeypatch):
+    from mmctr.analysis.common import _overrides
+
+    module = importlib.import_module("mmctr.analysis." + family + ".run")
+    received = []
+    monkeypatch.setattr(module, "execute", lambda args, *a, **kw: received.append(_overrides(args)))
+    base = ["--model", "dmf", *extra]
+    assert module.main(base) == 0
+    assert received.pop() == {}
+
+    config = tmp_path / "overrides.yaml"
+    content = yaml.safe_dump(
+        {
+            "model": {"dropout": 0.3, "mlp_dims": [32, 16]},
+            "training": {"lr": 0.01, "l2": 0.01, "max_epochs": 7},
+        }
+    )
+    config.write_text(content)
+    assert (
+        module.main(
+            [
+                *base,
+                "--config",
+                str(config),
+                "--lr",
+                "1e-4",
+                "--l2",
+                "0",
+                "--dropout",
+                "0",
+                "--batch-size",
+                "16",
+            ]
+        )
+        == 0
+    )
+    overrides = received.pop()
+    assert overrides == {
+        "model": {"dropout": 0.0, "mlp_dims": [32, 16]},
+        "training": {"lr": 0.0001, "l2": 0.0, "max_epochs": 7, "batch_size": 16},
+    }
+    assert config.read_text() == content
+
+
+@pytest.mark.parametrize(
+    "option,value",
+    [
+        ("--lr", "0"),
+        ("--lr", "nan"),
+        ("--l2", "-0.1"),
+        ("--l2", "inf"),
+        ("--dropout", "1"),
+        ("--dropout", "-0.1"),
+        ("--batch-size", "0"),
+        ("--max-epochs", "1.5"),
+        ("--early-stop-patience", "0"),
+        ("--lr", "invalid"),
+    ],
+)
+def test_invalid_parameters_fail_before_creating_output(option, value, tmp_path):
+    from mmctr.analysis.cold_start.run import main
+
+    output = tmp_path / "results"
+    with pytest.raises(SystemExit) as error:
+        main(["--model", "dnn", "--output-root", str(output), option, value])
+    assert error.value.code == 2
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "family,extra",
+    [
+        ("alignment", ["--method", "cosine"]),
+        ("fusion", ["--method", "maf"]),
         ("robustness", ["--probability", "0.3"]),
     ],
 )
@@ -31,10 +109,17 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
                     "latent_dim": 4,
                     "projection_dim": 8,
                     "mlp_dims": [8],
-                    "dropout": 0.0,
+                    "dropout": 0.4,
                     "batch_norm": False,
                 },
-                "training": {"max_epochs": 1, "early_stop_patience": 1, "batch_size": 4},
+                "training": {
+                    "lr": 0.01,
+                    "l2": 0.1,
+                    "max_epochs": 2,
+                    "early_stop_patience": 2,
+                    "batch_size": 8,
+                    "optim": "adam",
+                },
             }
         )
     )
@@ -44,6 +129,21 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
 
     def train(self, evaluate_test=True):
         assert evaluate_test is False
+        assert self.model_config["dropout"] == 0.0
+        for key, value in {
+            "lr": 0.0002,
+            "l2": 0.0,
+            "batch_size": 4,
+            "max_epochs": 1,
+            "early_stop_patience": 1,
+        }.items():
+            assert self.train_config[key] == value
+        import torch
+
+        assert isinstance(self.engine.optimizer, torch.optim.Adam)
+        for group in self.engine.optimizer.param_groups:
+            assert group["lr"] == 0.0002
+            assert group["weight_decay"] == 0.0
         calls.append(self.model_name)
         return original(self, evaluate_test=False)
 
@@ -78,6 +178,18 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
                 str(catalog),
                 "--config",
                 str(config),
+                "--lr",
+                "0.0002",
+                "--l2",
+                "0",
+                "--dropout",
+                "0",
+                "--batch-size",
+                "4",
+                "--max-epochs",
+                "1",
+                "--early-stop-patience",
+                "1",
                 "--cuda",
                 "-1",
                 "--output-root",
@@ -94,6 +206,7 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
     report = json.loads(reports[0].read_text())
     assert (reports[0].parent / "result.csv").exists()
     assert report["protocol"]["family"] == family
+    assert report["protocol"]["fixed_overrides"]["training"]["lr"] == 0.0002
     assert not list(output_root.rglob("*.pt"))
     assert report["comparison"]["auc_drop"] == -report["comparison"]["auc_delta"]
     searches = 1 if family == "alignment" else 0

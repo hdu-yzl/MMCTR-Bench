@@ -55,13 +55,11 @@ def ensure_quantizers(
     dataset: str,
     models: Sequence[str],
     cuda: int = 0,
-    dry_run: bool = False,
 ) -> None:
     """Reuse valid artifacts; fit and revalidate only required missing/invalid ones.
 
     Real preparation is serialized per dataset across batch launchers. A failed
     pretrainer or failed post-fit validation propagates before CTR workers start.
-    Dry runs read existing artifacts but never fit or create files.
     """
     if dataset not in available_datasets():
         raise ValueError("unknown dataset: " + dataset)
@@ -100,12 +98,7 @@ def ensure_quantizers(
                 module = "mmctr.quantization.psrq_entrypoint"
                 options = ["--cuda", str(cuda)]
             command = [sys.executable, "-m", module, "--dataset-name", dataset, *options]
-            print(
-                ("Would pretrain: " if dry_run else "Pretraining: ") + shlex.join(command),
-                flush=True,
-            )
-            if dry_run:
-                continue
+            print("Pretraining: " + shlex.join(command), flush=True)
             subprocess.run(command, cwd=str(PROJECT_ROOT), check=True)
             problem = artifact_problem(model, config, data, root)
             if problem:
@@ -114,14 +107,11 @@ def ensure_quantizers(
                 )
             print("{} quantizers ready after pretraining.".format(model.upper()), flush=True)
 
-    if dry_run:
+    root.mkdir(parents=True, exist_ok=True)
+    with (root / (".prepare-" + dataset + ".lock")).open("a") as lock:
+        # Hold the dataset preparation lock while checking and fitting required quantizers.
+        fcntl.flock(lock, fcntl.LOCK_EX)
         prepare()
-    else:
-        root.mkdir(parents=True, exist_ok=True)
-        with (root / (".prepare-" + dataset + ".lock")).open("a") as lock:
-            # Hold the dataset preparation lock while checking and fitting required quantizers.
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            prepare()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
@@ -130,7 +120,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--models", default="qarm,psrq")
     parser.add_argument("--cuda", type=int, default=0)
     parser.add_argument("--num-threads", type=int, default=8)
-    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
     if args.num_threads < 1:
         parser.error("--num-threads must be positive")
@@ -145,7 +134,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         dataset=args.dataset_name,
         models=args.models.split(","),
         cuda=args.cuda,
-        dry_run=args.dry_run,
     )
 
 

@@ -146,7 +146,7 @@ def test_cold_experiment_dataset_scope(monkeypatch, capsys):
     monkeypatch.setattr(run, "execute", lambda args, *a, **kw: dispatched.append(args.dataset))
     for name in ("tiktok", "microlens"):
         with pytest.raises(SystemExit) as error:
-            run.main(["--model", "dmf", "--dataset", name, "--dry-run"])
+            run.main(["--model", "dmf", "--dataset", name])
         assert error.value.code == 2
         assert not dispatched
         assert "invalid choice" in capsys.readouterr().err
@@ -157,5 +157,5 @@ def test_cold_experiment_dataset_scope(monkeypatch, capsys):
         # Other analysis families retain the default four-dataset parser.
         assert parser_for("other").parse_args(["--model", "dmf", "--dataset", name]).dataset == name
     for name in ("antm2c", "ebnerd"):
-        assert run.main(["--model", "dmf", "--dataset", name, "--dry-run"]) == 0
+        assert run.main(["--model", "dmf", "--dataset", name]) == 0
     assert dispatched == ["antm2c", "ebnerd"]

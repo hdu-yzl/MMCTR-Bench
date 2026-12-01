@@ -38,8 +38,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--candidates", type=Path, help="optional search overrides YAML")
     parser.add_argument("--output-root", type=Path, default=ROOT / "outputs/tuning")
     parser.add_argument("--study-prefix", help="optional unique batch name")
-    parser.add_argument("--no-write-back", action="store_true")
-    parser.add_argument("--dry-run", action="store_true", help="print commands without tuning")
     return parser
 
 
@@ -112,8 +110,6 @@ def commands_for(args: argparse.Namespace) -> List[List[str]]:
                 value = getattr(args, name)
                 if value is not None:
                     command.extend(["--" + name.replace("_", "-"), str(value)])
-            if args.no_write_back:
-                command.append("--no-write-back")
             commands.append(command)
     return commands
 
@@ -131,10 +127,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     for command in commands:
         print(" ".join(shlex.quote(part) for part in command), flush=True)
-        if not args.dry_run:
-            result = subprocess.run(command, check=False)
-            if result.returncode:
-                return result.returncode
+        result = subprocess.run(command, check=False)
+        if result.returncode:
+            return result.returncode
     return 0
 
 

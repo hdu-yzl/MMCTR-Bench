@@ -5,8 +5,7 @@ gpu="0"
 python_bin="${MMCTR_PYTHON:-}"
 output_root="${MMCTR_OUTPUT_ROOT:-outputs}"
 num_threads="${MMCTR_NUM_THREADS:-8}"
-dry_run=0
-common_options="--dataset --python --num-threads --dry-run -h --help"
+common_options="--dataset --python --num-threads -h --help"
 
 die() { printf 'error: %s\n' "$*" >&2; exit 2; }
 
@@ -25,7 +24,6 @@ common_option() {
         --num-threads) num_threads="$2" ;;
       esac
       consumed=2 ;;
-    --dry-run) dry_run=1 ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
@@ -56,8 +54,6 @@ validate_name() {
   choices="$("$python_bin" -m mmctr.cli "list-${kind}s")"
   [[ $'\n'"$choices"$'\n' == *$'\n'"$value"$'\n'* ]] || die "unknown $kind: $value"
 }
-
-print_command() { printf 'Dry run:'; printf ' %q' "$@"; printf '\n'; }
 
 build_train_command() {
   command=("$python_bin" -m mmctr.cli train --dataset-name "$dataset"

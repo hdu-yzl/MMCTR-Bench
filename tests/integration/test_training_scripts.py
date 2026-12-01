@@ -7,86 +7,82 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_single_model_dry_run_validates_and_prints_the_canonical_command() -> None:
-    result = subprocess.run(
+@pytest.fixture
+def launcher(tmp_path):
+    import shutil
+
+    from mmctr.models import available_models
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    for name in ("common.sh", "train_model.sh", "train_all_models.sh", "pretrain_quantizers.sh"):
+        shutil.copy2(PROJECT_ROOT / "scripts" / name, scripts / name)
+    # Record subprocess dispatch without loading data or launching GPU training.
+    interpreter = tmp_path / "record-command"
+    interpreter.write_text(
+        '#!/usr/bin/env bash\ncd "$(dirname "$0")"\n'
+        'case "$3" in\n'
+        '  list-datasets) printf "antm2c\\ntiktok\\n" ;;\n'
+        '  list-models) printf "%s\\n" ' + " ".join(available_models()) + " ;;\n"
+        '  *) echo "$*" >> events ;;\n'
+        "esac\n"
+    )
+    interpreter.chmod(0o755)
+
+    def run(script, arguments):
+        result = subprocess.run(
+            [str(scripts / script), "--python", str(interpreter), *arguments],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        return (tmp_path / "events").read_text().splitlines()
+
+    return run
+
+
+def test_single_model_launches_the_canonical_command(launcher):
+    commands = launcher(
+        "train_model.sh",
         [
-            str(PROJECT_ROOT / "scripts/train_model.sh"),
             "--dataset",
             "tiktok",
             "--model",
             "dnn_mm_seq",
             "--gpu",
             "3",
-            "--python",
-            sys.executable,
             "--output-root",
             "outputs/one-click-test",
             "--num-threads",
             "4",
-            "--dry-run",
         ],
-        cwd="/tmp",
-        check=False,
-        capture_output=True,
-        text=True,
     )
-
-    assert result.returncode == 0, result.stderr
-    assert "-m mmctr.cli train" in result.stdout
-    assert "--dataset-name tiktok" in result.stdout
-    assert "--model-name dnn_mm_seq" in result.stdout
-    assert "--cuda 3" in result.stdout
-    assert "--output-root outputs/one-click-test" in result.stdout
-    assert "--num-threads 4" in result.stdout
-
-
-def test_all_models_dry_run_includes_quantized_models_and_round_robins_gpus() -> None:
-    result = subprocess.run(
-        [
-            str(PROJECT_ROOT / "scripts/train_all_models.sh"),
-            "--dataset",
-            "antm2c",
-            "--gpus",
-            "0,2",
-            "--python",
-            sys.executable,
-            "--dry-run",
-        ],
-        cwd="/tmp",
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stderr
-    commands = [line for line in result.stdout.splitlines() if line.startswith("Dry run:")]
-    assert len(commands) == 23
-    assert any("--model-name qarm" in line for line in commands)
-    assert any("--model-name psrq" in line for line in commands)
-    assert sum("--cuda 0" in line for line in commands) == 12
-    assert sum("--cuda 2" in line for line in commands) == 11
+    assert len(commands) == 1
+    command = commands[0]
+    assert "-m mmctr.cli train" in command
+    assert "--dataset-name tiktok" in command
+    assert "--model-name dnn_mm_seq" in command
+    assert "--cuda 3" in command
+    assert "--output-root outputs/one-click-test" in command
+    assert "--num-threads 4" in command
 
 
-def test_quantizer_pretraining_dry_run_prints_rq_then_psrq() -> None:
-    result = subprocess.run(
-        [
-            str(PROJECT_ROOT / "scripts/pretrain_quantizers.sh"),
-            "--dataset",
-            "tiktok",
-            "--gpu",
-            "5",
-            "--python",
-            sys.executable,
-            "--dry-run",
-        ],
-        cwd="/tmp",
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+def test_all_models_include_quantized_models_and_round_robin_gpus(launcher):
+    commands = launcher("train_all_models.sh", ["--dataset", "antm2c", "--gpus", "0,2"])
+    assert commands[0].startswith("-m mmctr.quantization.ensure")
+    training = commands[1:]
+    assert len(training) == 23
+    assert all(line.startswith("-m mmctr.cli train") for line in training)
+    assert any("--model-name qarm" in line for line in training)
+    assert any("--model-name psrq" in line for line in training)
+    assert sum("--cuda 0" in line for line in training) == 12
+    assert sum("--cuda 2" in line for line in training) == 11
 
-    assert result.returncode == 0, result.stderr
-    commands = [line for line in result.stdout.splitlines() if line.startswith("Dry run:")]
+
+def test_quantizer_pretraining_runs_rq_then_psrq(launcher):
+    commands = launcher("pretrain_quantizers.sh", ["--dataset", "tiktok", "--gpu", "5"])
     assert len(commands) == 2
     assert "-m mmctr.quantization.rq_entrypoint" in commands[0]
     assert "--dataset-name tiktok" in commands[0]
@@ -106,7 +102,6 @@ def test_all_models_rejects_duplicate_gpu_workers() -> None:
             "dnn",
             "--python",
             sys.executable,
-            "--dry-run",
         ],
         cwd="/tmp",
         check=False,
