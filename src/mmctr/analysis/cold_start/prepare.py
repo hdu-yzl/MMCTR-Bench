@@ -134,7 +134,7 @@ def build_cold_populations(
 def main(argv=None):
     """Audit train-derived populations without fitting a model or changing dataset files."""
     import argparse
-    from mmctr.analysis.common import DATASETS, _write
+    from mmctr.analysis.common import DATASETS, _write_json
     from mmctr.config import load_dataset_catalog
     from mmctr.training.entrypoint import PROJECT_ROOT
 
@@ -154,7 +154,7 @@ def main(argv=None):
         regime: build_cold_populations(root, "union", regime, exposure=exposure)[1]
         for regime in ("few", "zero")
     }
-    _write(
+    _write_json(
         args.output,
         {
             "protocol": COLD_PROTOCOL,

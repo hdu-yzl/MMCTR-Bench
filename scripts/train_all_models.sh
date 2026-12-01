@@ -5,7 +5,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/train_all_models.sh [options]
 
-Train all canonical MMCTR models, including QARM and PSRQ, with one worker per GPU.
+Train all MMCTR models, including QARM and PSRQ, with one worker per GPU.
 Required quantizers are checked and pretrained automatically before CTR training.
 
 Options:

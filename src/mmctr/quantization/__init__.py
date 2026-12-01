@@ -1,4 +1,4 @@
-"""Lazy public quantization pretraining and artifact contracts."""
+"""Quantizer training and saved-model utilities, imported as needed."""
 
 import importlib
 

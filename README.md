@@ -1,6 +1,8 @@
 # KDD27_MMCTR-Bench
 
-Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**.Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
+Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**.
+
+Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
 Xiuqiang He, Zhong Ming.
 
 **Please cite our paper if you use this code. Thanks!**

@@ -151,7 +151,7 @@ def attach(trainer, setting):
         detail = {
             "structure_policy": getattr(result, "structure_policy", "adapted_backbone"),
             "pure_fusion_ablation": False,
-            "description": "Model-specific analysis adaptation; see fusion/README.md.",
+            "description": "The backbone is adapted for the selected fusion method.",
             "native_training_phases_preserved": False,
         }
         trainer.engine.alternating_phases = ()

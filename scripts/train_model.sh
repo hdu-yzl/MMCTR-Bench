@@ -5,7 +5,7 @@ usage() {
   cat <<'EOF'
 Usage: scripts/train_model.sh [options]
 
-Train one canonical MMCTR model.
+Train one MMCTR model.
 
 Options:
   --dataset NAME       Dataset registry name (default: antm2c)

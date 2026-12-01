@@ -59,7 +59,7 @@ def _validate_config(arguments: argparse.Namespace) -> int:
 
 
 def _run_tune(arguments: argparse.Namespace) -> int:
-    """Resolve search settings, run validation selection and optionally save the winner."""
+    """Select parameters by validation AUC and save them to the model YAML."""
 
     _configure_threads(arguments.num_threads)
     from mmctr.config import load_model_config

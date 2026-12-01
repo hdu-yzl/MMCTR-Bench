@@ -87,7 +87,7 @@ class DMF(_SequenceMultimodalModel):
         if not model_config.get("target_id_to_head", True):
             raise ContractError("DMF requires target_id_to_head=True")
         self.target_id_to_head = True
-        self.algorithm_version = "dmf-frozen-features-v2-target-id-v3"
+        self.algorithm_version = "dmf-frozen-features-target-id"
         # Project IDs; use frozen content vectors directly for similarity.
         id_projector = self.projectors["id"]
         self.projectors = NamedFeatureProjector({"id": self.latent_dim}, self.projection_dim)

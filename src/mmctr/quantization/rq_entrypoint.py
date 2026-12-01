@@ -1,4 +1,4 @@
-"""Explicit entry point for fitting canonical per-modality RQ artifacts."""
+"""Train and save an RQ quantizer for each modality."""
 
 import argparse
 from pathlib import Path
@@ -47,7 +47,7 @@ def train(
 
 
 def main(argv=None) -> None:
-    parser = argparse.ArgumentParser(description="Fit canonical MMCTR RQ artifacts")
+    parser = argparse.ArgumentParser(description="Train RQ quantizers")
     parser.add_argument("--dataset-name", default="antm2c")
     parser.add_argument("--modalities", nargs="+", help="Fit only these modality artifacts")
     arguments = parser.parse_args(argv)

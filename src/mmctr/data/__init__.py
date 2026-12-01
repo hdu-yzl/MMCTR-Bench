@@ -1,4 +1,4 @@
-"""Dependency-light data catalog with lazy runtime contract exports."""
+"""Dataset loaders and metadata, imported as needed."""
 
 import importlib
 

@@ -1,7 +1,9 @@
 """Synthetic end-to-end execution of the four separate analysis entry points."""
 
+import csv
 import importlib
 import json
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -288,6 +290,47 @@ def test_fixed_settings_keep_each_seed_and_independent_control(tmp_path, monkeyp
         assert report["treatment"]["metrics"] == report["control"]["metrics"]
     assert roots[0] != roots[1]
     assert len(list((tmp_path / "results").rglob("result.json"))) == 2
+
+
+def test_unpaired_analysis_writes_population_results(tmp_path):
+    import torch
+
+    from mmctr.analysis.common import execute
+    from mmctr.analysis.comparison import compare_auc
+
+    args = _fixed_args(tmp_path)
+    populations = {}
+    evaluations = []
+
+    def evaluate(trainer, epoch):
+        assert not torch.is_grad_enabled()
+        metadata = json.loads((trainer.run_context.root_dir / "run_metadata.json").read_text())
+        assert metadata["stage"] == "final_test"
+        assert metadata["selection"]["best_epoch"] == epoch
+        result = trainer.evaluate_final(epoch)
+        evaluations.append(trainer.run_context.run_id)
+        for name, auc in (("all", result.metrics["test_auc"]), ("empty", None)):
+            populations[name] = {
+                "population": {"auc_evaluable": auc is not None},
+                "comparison": compare_auc(auc, result.metrics["test_auc"]),
+                "test_log_loss": result.metrics["test_loss"] if auc is not None else None,
+            }
+        return replace(result, metadata={"populations": populations})
+
+    root = execute(args, "populations", [{}], final_evaluator=evaluate, paired=False)
+    report = json.loads((root / "result.json").read_text())
+    assert len(evaluations) == 1
+    assert report["control"] is None
+    assert "comparison" not in report
+    assert not (root / "control").exists()
+    assert report["treatment"]["metadata"]["populations"] == populations
+    assert json.loads((root / "status.json").read_text()) == {"status": "completed"}
+    with (root / "result.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [row["setting"] for row in rows] == ["all", "empty"]
+    assert float(rows[0]["auc_delta"]) == 0
+    assert float(rows[0]["test_log_loss"]) == populations["all"]["test_log_loss"]
+    assert rows[1]["auc_delta"] == rows[1]["test_log_loss"] == ""
 
 
 @pytest.mark.parametrize("stage", ["attach", "evaluate"])

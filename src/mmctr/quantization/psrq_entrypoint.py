@@ -1,4 +1,4 @@
-"""Explicit entry point for fitting a canonical PSRQ artifact."""
+"""Train and save a PSRQ quantizer."""
 
 import argparse
 from pathlib import Path
@@ -43,7 +43,7 @@ def train(dataset_name: str, cuda=None) -> None:
 
 
 def main(argv=None) -> None:
-    parser = argparse.ArgumentParser(description="Fit canonical MMCTR PSRQ artifact")
+    parser = argparse.ArgumentParser(description="Train a PSRQ quantizer")
     parser.add_argument("--dataset-name", default="antm2c")
     parser.add_argument("--cuda", type=int)
     arguments = parser.parse_args(argv)

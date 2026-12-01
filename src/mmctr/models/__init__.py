@@ -1,4 +1,4 @@
-"""Lazy public model exports backed by the formal canonical registry."""
+"""Model registry and lazy imports."""
 
 import importlib
 

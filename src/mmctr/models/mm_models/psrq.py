@@ -96,7 +96,7 @@ class MCCA(_QuantizedSequenceModel):
         if not config.get("target_id_to_head", True):
             raise ContractError("PSRQ requires target_id_to_head=True")
         self.target_id_to_head = True
-        self.algorithm_version = "psrq-target-id-v2"
+        self.algorithm_version = "psrq-target-id"
         predictor_dim = self.projection_dim * (
             len(self.feature_names) + len(self.user_feature_names) + 2
         )

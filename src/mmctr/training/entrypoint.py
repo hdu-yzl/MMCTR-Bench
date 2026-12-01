@@ -317,7 +317,7 @@ class Trainer:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="MMCTR canonical training entry point")
+    parser = argparse.ArgumentParser(description="Train an MMCTR model")
     parser.add_argument("--dataset_name", default="antm2c")
     parser.add_argument("--model_name", default="dnn")
     parser.add_argument("--cuda", type=int, default=None)
