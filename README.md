@@ -14,7 +14,7 @@ Run the following from the repository root in the existing `bm` environment; for
 
 ```bash
 conda activate bm
-python -m pip install -e '.[training,data,optuna]'
+python -m pip install -e '.[training,data]'
 ```
 
 ## Data Preprocessing
@@ -30,31 +30,24 @@ python -m mmctr.data.datasets.ebnerd --prepare \
 
 ## Usage
 
-Train one model or all 23 models on a dataset; batch training prepares missing QARM/PSRQ quantizers automatically.
-Parameters are in `configs/models/`, for example `configs/models/tiktok/dmf.yaml`, and results are saved under `outputs/training/`.
+Train one model or all 23 models; batch training prepares missing QARM/PSRQ quantizers automatically.
+Defaults come from `configs/models/<dataset>/<model>.yaml`; override them with command-line [parameters](configs/models/README.md#options).
 
 ```bash
-bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0
+bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0 \
+  --lr 1e-4 --l2 1e-6 --dropout 0.1 --batch-size 512
 bash scripts/train_all_models.sh --dataset tiktok --gpus 0,1
 ```
 
-## Tuning
-
-Set the search budget per dataset/model pair; successful tuning writes the validation-selected parameters back to the model YAML.
-See [search settings](configs/models/README.md#tuning) for available parameters.
-
-```bash
-bash scripts/tune.sh --datasets tiktok --models dmf,simcen \
-  --max-trials 20 --max-gpu-hours 4 --cuda 0
-```
+Results are saved under `outputs/training/`. Add `--validation-only` when comparing parameters; omit it for final testing.
 
 ## Analysis
 
 Run alignment, fusion, cold-start, or missing-modality experiments for one model at a time.
-Results are saved under `outputs/analysis/`; see the [analysis guide](src/mmctr/analysis/README.md) for options and tuning.
+Results are saved under `outputs/analysis/`; see the [analysis guide](src/mmctr/analysis/README.md) for parameter options.
 
 ```bash
-python -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine \
+python -m mmctr.analysis.alignment.run --dataset antm2c --model dmf --method cosine --weight 0.01 \
   --lr 1e-3 --l2 1e-5 --dropout 0.1
 python -m mmctr.analysis.fusion.run --dataset antm2c --model make --method maf \
   --lr 1e-4 --l2 1e-6 --batch-size 512

@@ -14,7 +14,7 @@ def main(argv=None):
     from .trainer import attach
 
     config = load_yaml_mapping(args.operator_config) if args.operator_config else {}
-    execute(args, "fusion", [{"method": args.method, "operator_config": config}], attach)
+    execute(args, "fusion", {"method": args.method, "operator_config": config}, attach)
     return 0
 
 

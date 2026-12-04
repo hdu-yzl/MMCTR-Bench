@@ -4,13 +4,13 @@ import argparse
 import csv
 import hashlib
 import json
-import math
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 from typing import TYPE_CHECKING, Any, Callable, Dict, Mapping, Optional, Sequence
 
 from mmctr.core import ContractError
+from mmctr.config.overrides import add_parameter_arguments, parameter_overrides
 from .comparison import compare_auc
 
 if TYPE_CHECKING:
@@ -21,36 +21,7 @@ Intervention = Callable[["Trainer", Dict[str, Any]], Optional[Mapping[str, Any]]
 FinalEvaluator = Callable[["Trainer", int], "RunResult"]
 
 DATASETS = ("antm2c", "microlens", "tiktok", "ebnerd")
-ALIGNMENT_WEIGHTS = (0.001, 0.005, 0.01, 0.05, 0.1)
 MASK_RATES = (0.1, 0.3, 0.5, 0.7)
-
-
-def _nonnegative_float(value: str) -> float:
-    number = float(value)
-    if not math.isfinite(number) or number < 0:
-        raise argparse.ArgumentTypeError("must be finite and >= 0")
-    return number
-
-
-def _learning_rate(value: str) -> float:
-    number = _nonnegative_float(value)
-    if number == 0:
-        raise argparse.ArgumentTypeError("must be > 0")
-    return number
-
-
-def _dropout(value: str) -> float:
-    number = _nonnegative_float(value)
-    if number >= 1:
-        raise argparse.ArgumentTypeError("must be < 1")
-    return number
-
-
-def _positive_int(value: str) -> int:
-    number = int(value)
-    if number < 1:
-        raise argparse.ArgumentTypeError("must be >= 1")
-    return number
 
 
 def parser_for(description: str, *, datasets: Sequence[str] = DATASETS) -> argparse.ArgumentParser:
@@ -64,40 +35,12 @@ def parser_for(description: str, *, datasets: Sequence[str] = DATASETS) -> argpa
     parser.add_argument("--num-threads", type=int, default=1)
     parser.add_argument("--dataset-config", help="optional dataset catalog YAML")
     parser.add_argument(
-        "--config", type=Path, help="fixed overrides YAML with model and/or training mappings"
-    )
-    parser.add_argument(
         "--model-config-dir", type=Path, help="parameter root (default: configs/models)"
     )
-    parameters = parser.add_argument_group(
-        "parameter overrides", "Override --config and model YAML"
-    )
-    parameters.add_argument("--lr", type=_learning_rate, help="learning rate")
-    parameters.add_argument("--l2", type=_nonnegative_float, help="optimizer weight decay")
-    parameters.add_argument("--dropout", type=_dropout, help="CTR model dropout probability")
-    parameters.add_argument("--batch-size", type=_positive_int, help="examples per batch")
-    parameters.add_argument("--max-epochs", type=_positive_int, help="maximum training epochs")
-    parameters.add_argument(
-        "--early-stop-patience", type=_positive_int, help="epochs without validation improvement"
-    )
+    add_parameter_arguments(parser)
     parser.add_argument("--output-root", type=Path, default=Path("outputs/analysis"))
     parser.add_argument("--run-id", help="optional unique experiment directory name")
     return parser
-
-
-def _overrides(args: argparse.Namespace) -> Dict[str, Any]:
-    from mmctr.config import load_yaml_mapping
-
-    data = load_yaml_mapping(args.config) if args.config else {}
-    if set(data) - {"model", "training"} or any(not isinstance(v, dict) for v in data.values()):
-        raise ContractError("analysis --config accepts only model/training mappings")
-    for key in ("lr", "l2", "batch_size", "max_epochs", "early_stop_patience"):
-        value = getattr(args, key, None)
-        if value is not None:
-            data.setdefault("training", {})[key] = value
-    if args.dropout is not None:
-        data.setdefault("model", {})["dropout"] = args.dropout
-    return data
 
 
 def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
@@ -150,88 +93,59 @@ def _run_arm(
     args: argparse.Namespace,
     root: Path,
     name: str,
-    candidates: Sequence[Dict[str, Any]],
+    setting: Dict[str, Any],
     protocol: Dict[str, Any],
     intervention: Optional[Intervention] = None,
     evaluator: Optional[FinalEvaluator] = None,
 ) -> Dict[str, Any]:
-    from mmctr.experiments.tuning import ValidationOnlyTuner, run_validation_search
     from mmctr.training.entrypoint import Trainer
     from mmctr.utils.helper import setup_seed
 
     overrides = protocol["fixed_overrides"]
-    arm_dir = root / name
-    adaptations: Dict[str, Any] = {}
-
-    def create_trainer(candidate: Dict[str, Any]) -> Trainer:
-        trainer = Trainer(
-            dataset_name=args.dataset,
-            model_name=protocol["model"],
-            seed=args.seed,
-            cuda=args.cuda,
-            save_checkpoints=False,
-            model_config_dir=args.model_config_dir,
-            dataset_config_path=args.dataset_config,
-            output_root=str(root),
-            run_parent=arm_dir,
-            model_overrides=overrides.get("model"),
-            training_overrides=overrides.get("training"),
-        )
-        try:
-            if trainer.data_config[args.dataset]["fingerprint"] != protocol["data_fingerprint"]:
-                raise ContractError("analysis data changed after the protocol was recorded")
-            setup_seed(args.seed)
-            detail = intervention(trainer, candidate) if intervention else {}
-            adaptations.clear()
-            adaptations.update(detail or {})
-            trainer.run_context.write_resolved_config(
-                {
-                    "model": trainer.model_config,
-                    "data": trainer.data_config[args.dataset],
-                    "train": trainer.train_config,
-                    "analysis": {
-                        **protocol,
-                        "arm": name,
-                        "setting": candidate,
-                        "adaptation": detail,
-                    },
-                    "run": trainer.run_context.runtime_config(),
-                }
-            )
-            return trainer
-        except BaseException as error:
-            trainer.run_context.finalize("failed", error=repr(error))
-            raise
-
-    if len(candidates) == 1:
-        trainer = create_trainer(candidates[0])
-        report = _train_and_evaluate(
-            trainer,
-            candidates[0],
-            seed=args.seed,
-            data_fingerprint=protocol["data_fingerprint"],
-            evaluator=evaluator,
-        )
-        return {"adaptation": dict(adaptations), **report}
-
-    tuner = ValidationOnlyTuner(
-        root, name, protocol["family"], protocol["data_fingerprint"], [args.seed]
+    trainer = Trainer(
+        dataset_name=args.dataset,
+        model_name=protocol["model"],
+        seed=args.seed,
+        cuda=args.cuda,
+        save_checkpoints=False,
+        model_config_dir=args.model_config_dir,
+        dataset_config_path=args.dataset_config,
+        output_root=str(root),
+        run_parent=root / name,
+        model_overrides=overrides.get("model"),
+        training_overrides=overrides.get("training"),
     )
-    result = run_validation_search(
-        tuner,
-        candidates,
-        create_trainer,
-        final_evaluator=evaluator,
-        search_protocol={"mode": protocol["search"], "settings": candidates},
-        device_type="cpu" if args.cuda == -1 else "cuda",
+    try:
+        if trainer.data_config[args.dataset]["fingerprint"] != protocol["data_fingerprint"]:
+            raise ContractError("analysis data changed after the protocol was recorded")
+        setup_seed(args.seed)
+        detail = intervention(trainer, setting) if intervention else {}
+        trainer.run_context.write_resolved_config(
+            {
+                "model": trainer.model_config,
+                "data": trainer.data_config[args.dataset],
+                "train": trainer.train_config,
+                "analysis": {
+                    **protocol,
+                    "arm": name,
+                    "setting": setting,
+                    "adaptation": detail,
+                },
+                "run": trainer.run_context.runtime_config(),
+            }
+        )
+    except BaseException as error:
+        trainer.run_context.finalize("failed", error=repr(error))
+        raise
+
+    report = _train_and_evaluate(
+        trainer,
+        setting,
+        seed=args.seed,
+        data_fingerprint=protocol["data_fingerprint"],
+        evaluator=evaluator,
     )
-    return {
-        "adaptation": dict(adaptations),
-        "metrics": dict(result.metrics),
-        "metadata": dict(result.metadata),
-        "study_dir": str(tuner.study_dir),
-        "selection": json.loads((tuner.study_dir / "frozen_selection.json").read_text()),
-    }
+    return {"adaptation": dict(detail or {}), **report}
 
 
 def _write_results(
@@ -268,7 +182,7 @@ def _write_results(
 def execute(
     args: argparse.Namespace,
     family: str,
-    settings: Sequence[Dict[str, Any]],
+    setting: Dict[str, Any],
     attach: Optional[Intervention] = None,
     final_evaluator: Optional[FinalEvaluator] = None,
     *,
@@ -278,23 +192,23 @@ def execute(
     from mmctr.models.common.registry import model_spec
 
     model_name = model_spec(args.model).name
-    overrides = _overrides(args)
-    if not settings:
-        raise ContractError("analysis requires at least one setting")
+    overrides = parameter_overrides(args)
+    if not isinstance(setting, dict):
+        raise ContractError("analysis requires one setting mapping")
     protocol = {
         "version": "paper-analysis-v1",
         "family": family,
         "model": model_name,
         "dataset": args.dataset,
         "seed": args.seed,
-        "settings": settings,
+        "settings": [setting],
         "fixed_overrides": overrides,
         "model_config_dir": str(args.model_config_dir)
         if args.model_config_dir
         else "configs/models",
         "selection": "validation_auc",
         "native_control": paired,
-        "search": "alignment_weight_only" if family == "alignment" else "fixed_configuration",
+        "search": "fixed_configuration",
     }
     from mmctr.cli.app import _configure_threads
 
@@ -325,8 +239,8 @@ def execute(
 
     try:
         # Train treatment and control independently.
-        treatment = _run_arm(args, root, "treatment", settings, protocol, attach, final_evaluator)
-        control = _run_arm(args, root, "control", [{}], protocol) if paired else None
+        treatment = _run_arm(args, root, "treatment", setting, protocol, attach, final_evaluator)
+        control = _run_arm(args, root, "control", {}, protocol) if paired else None
         report = _write_results(root, protocol, treatment, control)
         _write_json(root / "status.json", {"status": "completed"})
         print(

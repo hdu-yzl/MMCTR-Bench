@@ -251,3 +251,44 @@ def test_batch_reports_worker_failure_without_skipping_other_gpus(tmp_path):
     assert "--model-name dnn --cuda 0" in events
     assert "--model-name din --cuda 2" in events
     assert "--model-name deepfm" not in events
+
+
+@pytest.mark.parametrize("script", ["train_model.sh", "train_all_models.sh"])
+def test_launchers_forward_manual_parameters_to_training_only(launcher, script):
+    options = ["--model", "dmf"] if script == "train_model.sh" else ["--models", "dmf,simcen"]
+    commands = launcher(
+        script,
+        [
+            *options,
+            "--lr",
+            "0.0002",
+            "--l2",
+            "0",
+            "--dropout",
+            "0",
+            "--optim",
+            "adam",
+            "--batch-size",
+            "16",
+            "--max-epochs",
+            "2",
+            "--early-stop-patience",
+            "1",
+            "--seed",
+            "2029",
+            "--validation-only",
+            "--config",
+            "manual parameters.yaml",
+        ],
+    )
+    training = [c for c in commands if "mmctr.cli train" in c]
+    assert len(training) == (1 if script == "train_model.sh" else 2)
+    for command in training:
+        assert "--lr 0.0002 --l2 0 --dropout 0 --optim adam" in command
+        assert "--batch-size 16 --max-epochs 2 --early-stop-patience 1" in command
+        assert "--seed 2029 --validation-only" in command
+        assert "manual parameters.yaml" in command
+    for command in commands:
+        if "quantization.ensure" in command:
+            assert "--lr" not in command
+            assert "--config" not in command

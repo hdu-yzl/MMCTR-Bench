@@ -13,6 +13,7 @@ from mmctr.config import (
     load_model_config,
     resolve_training_config,
 )
+from mmctr.config.overrides import add_parameter_arguments, parameter_overrides
 from mmctr.core import RunResult
 from mmctr.data import ensure_canonical_loader, get_data_loader
 from mmctr.models.common.registry import (
@@ -77,7 +78,7 @@ class Trainer:
         self.model_config = resolve_model_config(model_parameters, dataset_config)
         self.data_config = {self.dataset_name: dataset_config}
         if set(training_overrides) - MODEL_TRAINING_KEYS:
-            raise ValueError("unsupported training tuning override")
+            raise ValueError("unsupported training override")
         runtime = dict(training_overrides)
         if seed is not None:
             if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < 2**32:
@@ -196,7 +197,7 @@ class Trainer:
         """Merge run overrides while preserving the frozen quantizer's settings."""
         model_config = dict(parameters)
         if self.model_name == "psrq":
-            # Save this before CTR tuning overrides dropout.
+            # Save this before CTR parameters override dropout.
             dataset_parameters = model_config.get(self.dataset_name, model_config)
             quantizer_dropout = dataset_parameters.get(
                 "quantizer_dropout", dataset_parameters.get("dropout", 0.0)
@@ -209,7 +210,7 @@ class Trainer:
 
         if overrides:
             if "model_name" in overrides:
-                raise ValueError("model_name cannot be a tuning override")
+                raise ValueError("model_name cannot be a model override")
             model_config.update(overrides)
             if uses_quantization and isinstance(model_config.get(self.dataset_name), Mapping):
                 # Apply shared and dataset-specific overrides to the quantized model settings.
@@ -318,18 +319,27 @@ class Trainer:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train an MMCTR model")
-    parser.add_argument("--dataset_name", default="antm2c")
-    parser.add_argument("--model_name", default="dnn")
+    parser.add_argument("--dataset-name", "--dataset_name", default="antm2c")
+    parser.add_argument("--model-name", "--model_name", default="dnn")
     parser.add_argument("--cuda", type=int, default=None)
-    parser.add_argument("--output_root", default=None)
+    parser.add_argument("--output-root", "--output_root", default=None)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--no-checkpoints", action="store_true")
     parser.add_argument("--strict-data-match", action="store_true")
+    parser.add_argument("--dataset-config")
+    parser.add_argument("--model-config-dir", type=Path)
+    parser.add_argument("--validation-only", action="store_true")
+    add_parameter_arguments(parser)
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    arguments = build_parser().parse_args(argv)
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        overrides = parameter_overrides(arguments)
+    except (ValueError, FileNotFoundError) as error:
+        parser.error(str(error))
     trainer = Trainer(
         dataset_name=arguments.dataset_name,
         model_name=arguments.model_name,
@@ -338,8 +348,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         seed=arguments.seed,
         save_checkpoints=not arguments.no_checkpoints,
         validate_model_data=arguments.strict_data_match,
+        dataset_config_path=arguments.dataset_config,
+        model_config_dir=arguments.model_config_dir,
+        model_overrides=overrides.get("model"),
+        training_overrides=overrides.get("training"),
     )
-    trainer.run()
+    trainer.run(evaluate_test=not arguments.validation_only)
     return 0
 
 

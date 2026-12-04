@@ -72,7 +72,7 @@ def main(argv=None):
     execute(
         args,
         "cold_start",
-        [{"regimes": list(regimes)}],
+        {"regimes": list(regimes)},
         final_evaluator=partial(evaluate, regimes=regimes),
         paired=False,
     )

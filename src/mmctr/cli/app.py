@@ -3,11 +3,11 @@
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
 from mmctr import __version__
+from mmctr.config.overrides import add_parameter_arguments, parameter_overrides
 
 THREAD_ENVIRONMENT_KEYS = (
     "OMP_NUM_THREADS",
@@ -29,6 +29,7 @@ def _configure_threads(num_threads: int) -> None:
 def _run_train(arguments: argparse.Namespace) -> int:
     """Set thread limits before importing the training libraries."""
 
+    overrides = parameter_overrides(arguments)
     _configure_threads(arguments.num_threads)
     from mmctr.training.entrypoint import Trainer
 
@@ -42,6 +43,8 @@ def _run_train(arguments: argparse.Namespace) -> int:
         validate_model_data=arguments.strict_data_match,
         dataset_config_path=arguments.dataset_config,
         model_config_dir=arguments.model_config_dir,
+        model_overrides=overrides.get("model"),
+        training_overrides=overrides.get("training"),
     )
     if arguments.validation_only:
         trainer.run(evaluate_test=False)
@@ -55,88 +58,6 @@ def _validate_config(arguments: argparse.Namespace) -> int:
 
     config = load_training_config(arguments.config, project_root=arguments.project_root)
     print(json.dumps(config.to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
-    return 0
-
-
-def _run_tune(arguments: argparse.Namespace) -> int:
-    """Select parameters by validation AUC and save them to the model YAML."""
-
-    _configure_threads(arguments.num_threads)
-    from mmctr.config import load_model_config
-    from mmctr.experiments.search_protocol import TuningBudget
-    from mmctr.experiments.tuning import (
-        ValidationOnlyTuner,
-        load_tuning_search,
-        run_validation_search,
-    )
-    from mmctr.models.common.registry import model_spec
-    from mmctr.training.entrypoint import PROJECT_ROOT, Trainer
-
-    arguments.model_name = model_spec(arguments.model_name.lower()).name
-    arguments.dataset_name = arguments.dataset_name.lower()
-    TuningBudget(
-        max_trials=arguments.max_trials,
-        max_gpu_hours=arguments.max_gpu_hours,
-        max_hours=arguments.max_hours,
-    )
-    model_config_dir = arguments.model_config_dir or PROJECT_ROOT / "configs/models"
-    # Keep current values for parameters outside the search space.
-    base_parameters = load_model_config(
-        model_config_dir, arguments.dataset_name, arguments.model_name
-    )
-    candidates, protocol = load_tuning_search(
-        arguments.candidates, arguments.model_name, max_trials=arguments.max_trials
-    )
-
-    def create_trial_trainer(candidate):
-        return Trainer(
-            dataset_name=arguments.dataset_name,
-            model_name=arguments.model_name,
-            dataset_config_path=arguments.dataset_config,
-            cuda=arguments.cuda,
-            seed=arguments.seed,
-            output_root=arguments.output_root,
-            save_checkpoints=False,
-            model_overrides={**base_parameters["model"], **candidate.get("model", {})},
-            training_overrides={**base_parameters["training"], **candidate.get("training", {})},
-            model_config_dir=model_config_dir,
-            validate_model_data=False,
-        )
-
-    # Read the data fingerprint without opening the test split.
-    from mmctr.config import load_dataset_catalog
-
-    catalog = load_dataset_catalog(
-        arguments.dataset_config or PROJECT_ROOT / "configs/datasets/catalog.yaml",
-        arguments.dataset_name,
-        PROJECT_ROOT,
-    )
-    dataset_config = catalog[arguments.dataset_name]
-    tuner = ValidationOnlyTuner(
-        Path(arguments.output_root),
-        arguments.study_id,
-        "{}-{}".format(arguments.dataset_name, arguments.model_name),
-        dataset_config["fingerprint"],
-        [arguments.seed],
-    )
-    result = run_validation_search(
-        tuner,
-        candidates,
-        create_trial_trainer,
-        search_protocol=protocol,
-        device_type="cpu" if arguments.cuda == -1 else "cuda",
-        max_trials=arguments.max_trials,
-        max_gpu_hours=arguments.max_gpu_hours,
-        max_hours=arguments.max_hours,
-    )
-    from mmctr.config import write_model_config
-
-    saved = write_model_config(
-        tuner.study_dir / "frozen_selection.json",
-        model_config_dir,
-    )
-    print("Updated model parameters in {}".format(saved), file=sys.stderr)
-    print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
     return 0
 
 
@@ -189,36 +110,8 @@ def _add_train_arguments(parser: argparse.ArgumentParser) -> None:
         help="require the current manifest to match saved parameter-selection provenance",
     )
     parser.add_argument("--num-threads", type=int, default=8)
+    add_parameter_arguments(parser)
     parser.set_defaults(handler=_run_train)
-
-
-def _add_tune_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--dataset-name", required=True)
-    parser.add_argument("--model-name", required=True)
-    parser.add_argument("--dataset-config", default=None)
-    parser.add_argument(
-        "--candidates",
-        type=Path,
-        help="optional fixed model overrides YAML, or exploratory explicit candidates",
-    )
-    parser.add_argument("--study-id", required=True)
-    parser.add_argument("--output-root", default="outputs/tuning")
-    parser.add_argument("--seed", type=int, default=2025)
-    parser.add_argument("--cuda", type=int, default=None)
-    parser.add_argument("--num-threads", type=int, default=8)
-    parser.add_argument(
-        "--model-config-dir",
-        type=Path,
-        help="parameter root for reading and write-back (default: configs/models)",
-    )
-    parser.add_argument(
-        "--max-trials", type=int, default=50, help="attempt limit, including failures"
-    )
-    parser.add_argument(
-        "--max-gpu-hours", type=float, default=50, help="allocated GPU trial-hour limit"
-    )
-    parser.add_argument("--max-hours", type=float, help="trial-hour limit on either CPU or GPU")
-    parser.set_defaults(handler=_run_tune)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -228,11 +121,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     train = subparsers.add_parser("train", help="run an isolated training task")
     _add_train_arguments(train)
-
-    tune = subparsers.add_parser(
-        "tune", help="budgeted Optuna search with direct model-parameter write-back"
-    )
-    _add_tune_arguments(tune)
 
     validate = subparsers.add_parser(
         "validate-config", help="validate and resolve a training YAML file"

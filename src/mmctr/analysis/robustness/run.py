@@ -22,13 +22,11 @@ def main(argv=None):
     execute(
         args,
         "robustness",
-        [
-            {
-                "probability": args.probability,
-                "mask_seed": args.mask_seed,
-                "modalities": args.modalities,
-            }
-        ],
+        {
+            "probability": args.probability,
+            "mask_seed": args.mask_seed,
+            "modalities": args.modalities,
+        },
         attach,
     )
     return 0

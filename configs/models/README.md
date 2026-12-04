@@ -1,6 +1,7 @@
 # Model Parameters
 
-Edit `configs/models/<dataset>/<model>.yaml`; for example, `configs/models/tiktok/dmf.yaml`.
+Default model and training parameters are stored in `configs/models/<dataset>/<model>.yaml`.
+After tuning, save the chosen parameters in the corresponding YAML file to use them as defaults.
 
 | Key | Contents |
 |---|---|
@@ -22,19 +23,9 @@ bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0
 | Multimodal | `mmmlp`, `diff_msin`, `dmf`, `make`, `m3srec`, `em3`, `psrq`, `qarm`, `naml`, `mb`, `lmf`, `simcen`, `mtfn`, `pamd`, `gmmf`, `marn` |
 | DNN variants | `dnn_mm`, `dnn_mm_seq` |
 
-## Tuning
-
-Select parameters by validation AUC and save them to the dataset/model YAML after final testing.
-Search ranges are in [model_search.py](../../src/mmctr/experiments/model_search.py); budgets apply to each dataset/model pair.
-
-```bash
-bash scripts/tune.sh --datasets tiktok --models dmf,simcen \
-  --max-trials 20 --max-gpu-hours 4 --cuda 0
-```
-
 ## Quantizers
 
-Prepare QARM/PSRQ artifacts before single-model training or tuning; batch training prepares them automatically.
+Prepare QARM/PSRQ artifacts before single-model training; batch training prepares them automatically.
 Artifacts go to `outputs/quantization/artifacts/`; `rq.yaml` and PSRQ's `pretraining` section control fitting.
 
 ```bash
@@ -45,5 +36,10 @@ python -m mmctr.quantization.ensure --dataset-name tiktok --cuda 0
 
 | Option | Usage |
 |---|---|
-| `--model-config-dir` | Read model parameters from another directory; tuning also writes there. |
+| `--lr`, `--l2`, `--dropout` | Learning rate (>0), weight decay (≥0), dropout ([0, 1)). |
+| `--batch-size`, `--max-epochs`, `--early-stop-patience` | Positive integers; omitted values come from model YAML. |
+| `--optim` | `adam`, `adamw`, or `sgd`; model-specific restrictions still apply. |
+| `--config` | Per-run YAML overrides; batch training applies them to all selected CTR models. |
+| `--validation-only` | Train and validate without evaluating test. |
+| `--model-config-dir` | Read model parameters from another directory (`mmctr train`). |
 | `--strict-data-match` | For `mmctr train`: require the current data to match parameter-selection provenance. |

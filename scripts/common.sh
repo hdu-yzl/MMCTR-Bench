@@ -6,6 +6,8 @@ python_bin="${MMCTR_PYTHON:-}"
 output_root="${MMCTR_OUTPUT_ROOT:-outputs}"
 num_threads="${MMCTR_NUM_THREADS:-8}"
 common_options="--dataset --python --num-threads -h --help"
+parameter_options="--config --lr --l2 --dropout --optim --batch-size --max-epochs --early-stop-patience --seed --validation-only"
+parameter_args=()
 
 die() { printf 'error: %s\n' "$*" >&2; exit 2; }
 
@@ -14,6 +16,15 @@ common_option() {
   [[ " $common_options " == *" $1 "* ]] || die "unknown option: $1"
   consumed=1
   case "$1" in
+    --config|--lr|--l2|--dropout|--optim|--batch-size|--max-epochs|--early-stop-patience|--seed)
+      (($# >= 2)) || die "$1 requires a value"
+      if [[ "$1" == --config && "$2" != /* ]]; then
+        parameter_args+=("$1" "$PWD/$2")
+      else
+        parameter_args+=("$1" "$2")
+      fi
+      consumed=2 ;;
+    --validation-only) parameter_args+=("$1") ;;
     --dataset|--gpu|--python|--output-root|--num-threads)
       (($# >= 2)) || die "$1 requires a value"
       case "$1" in
@@ -57,5 +68,6 @@ validate_name() {
 
 build_train_command() {
   command=("$python_bin" -m mmctr.cli train --dataset-name "$dataset"
-    --model-name "$1" --cuda "$2" --output-root "$output_root" --num-threads "$num_threads")
+    --model-name "$1" --cuda "$2" --output-root "$output_root" --num-threads "$num_threads"
+    "${parameter_args[@]}")
 }

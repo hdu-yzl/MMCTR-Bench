@@ -15,7 +15,7 @@ export HF_HOME="$PWD/.cache/huggingface" TORCH_HOME="$PWD/.cache/torch"
 mkdir -p .cache/conda-pkgs .cache/pip .tmp .cache/huggingface .cache/torch
 conda env create -n bm -f environment.yml  # Fresh setup only.
 conda activate bm
-python -m pip install -e '.[training,data,optuna,ci,dev]'
+python -m pip install -e '.[training,data,ci,dev]'
 ```
 
 ## Checks

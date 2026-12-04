@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 import yaml
 
-from tests.integration.test_validation_tuning_cli import isolated_project_config, prepare_fixture
+from tests.fixtures.training import isolated_project_config, prepare_fixture
 
 __all__ = ["isolated_project_config"]
 
@@ -16,18 +16,20 @@ __all__ = ["isolated_project_config"]
 @pytest.mark.parametrize(
     "family,extra",
     [
-        ("alignment", ["--method", "cosine"]),
+        ("alignment", ["--method", "cosine", "--weight", "0.007"]),
         ("fusion", ["--method", "maf"]),
         ("cold_start", []),
         ("robustness", ["--probability", "0.3"]),
     ],
 )
 def test_parameter_overrides_reach_each_experiment(family, extra, tmp_path, monkeypatch):
-    from mmctr.analysis.common import _overrides
+    from mmctr.config.overrides import parameter_overrides
 
     module = importlib.import_module("mmctr.analysis." + family + ".run")
     received = []
-    monkeypatch.setattr(module, "execute", lambda args, *a, **kw: received.append(_overrides(args)))
+    monkeypatch.setattr(
+        module, "execute", lambda args, *a, **kw: received.append(parameter_overrides(args))
+    )
     base = ["--model", "dmf", *extra]
     assert module.main(base) == 0
     assert received.pop() == {}
@@ -94,7 +96,7 @@ def test_invalid_parameters_fail_before_creating_output(option, value, tmp_path)
 @pytest.mark.parametrize(
     "family,extra",
     [
-        ("alignment", ["--method", "cosine"]),
+        ("alignment", ["--method", "cosine", "--weight", "0.007"]),
         ("fusion", ["--method", "maf"]),
         ("robustness", ["--probability", "0.3"]),
     ],
@@ -202,7 +204,7 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
         == 0
     )
     assert len(set(calls)) == 1
-    assert len(calls) == (6 if family == "alignment" else 2)
+    assert len(calls) == 2
     reports = list(output_root.rglob("result.json"))
     assert len(reports) == 1
     report = json.loads(reports[0].read_text())
@@ -211,10 +213,9 @@ def test_single_model_final_test_only_after_selection(family, extra, tmp_path, m
     assert report["protocol"]["fixed_overrides"]["training"]["lr"] == 0.0002
     assert not list(output_root.rglob("*.pt"))
     assert report["comparison"]["auc_drop"] == -report["comparison"]["auc_delta"]
-    searches = 1 if family == "alignment" else 0
-    assert len(list(output_root.rglob("final_test_result.json"))) == searches
-    assert len(list(output_root.rglob("trial_history.json"))) == searches
-    assert len(list(output_root.rglob("frozen_selection.json"))) == searches
+    assert len(list(output_root.rglob("final_test_result.json"))) == 0
+    assert len(list(output_root.rglob("trial_history.json"))) == 0
+    assert len(list(output_root.rglob("frozen_selection.json"))) == 0
     for arm in ("treatment", "control"):
         assert report[arm]["selection"]
     assert not list(output_root.rglob("runs/training"))
@@ -268,19 +269,14 @@ def _fixed_args(tmp_path):
     )
 
 
-def test_fixed_settings_keep_each_seed_and_independent_control(tmp_path, monkeypatch):
+def test_fixed_settings_keep_each_seed_and_independent_control(tmp_path):
     from mmctr.analysis.common import execute
-    from mmctr.experiments.tuning import ValidationOnlyTuner
 
-    def no_search(*args, **kwargs):
-        raise AssertionError("fixed settings invoked the tuner")
-
-    monkeypatch.setattr(ValidationOnlyTuner, "__init__", no_search)
     args = _fixed_args(tmp_path)
     roots = []
     for seed in (17, 29):
         args.seed = seed
-        root = execute(args, "fixed", [{}])
+        root = execute(args, "fixed", {})
         roots.append(root)
         report = json.loads((root / "result.json").read_text())
         assert report["protocol"]["seed"] == seed
@@ -317,7 +313,7 @@ def test_unpaired_analysis_writes_population_results(tmp_path):
             }
         return replace(result, metadata={"populations": populations})
 
-    root = execute(args, "populations", [{}], final_evaluator=evaluate, paired=False)
+    root = execute(args, "populations", {}, final_evaluator=evaluate, paired=False)
     report = json.loads((root / "result.json").read_text())
     assert len(evaluations) == 1
     assert report["control"] is None
@@ -346,7 +342,7 @@ def test_fixed_analysis_records_failures_at_run_and_experiment_level(tmp_path, s
         execute(
             args,
             "fixed",
-            [{}],
+            {},
             attach=fail if stage == "attach" else None,
             final_evaluator=fail if stage == "evaluate" else None,
         )
@@ -356,3 +352,14 @@ def test_fixed_analysis_records_failures_at_run_and_experiment_level(tmp_path, s
     assert status["status"] == metadata["status"] == "failed"
     assert "injected failure" in status["error"]
     assert not list(root.rglob("result.json"))
+
+
+@pytest.mark.parametrize("extra", [[], ["--weight", "nan"], ["--weight", "-0.1"]])
+def test_alignment_requires_one_valid_manual_weight(extra, tmp_path):
+    from mmctr.analysis.alignment.run import main
+
+    output = tmp_path / "results"
+    with pytest.raises(SystemExit) as error:
+        main(["--model", "dmf", "--method", "cosine", "--output-root", str(output), *extra])
+    assert error.value.code == 2
+    assert not output.exists()

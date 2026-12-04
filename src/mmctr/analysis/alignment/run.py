@@ -1,6 +1,7 @@
-"""Select one auxiliary alignment objective's coefficient on validation; retain the native model."""
+"""Train with one manually specified alignment objective and weight."""
 
-from mmctr.analysis.common import ALIGNMENT_WEIGHTS, execute, parser_for
+from mmctr.analysis.common import execute, parser_for
+from mmctr.config.overrides import nonnegative_float
 
 METHODS = ("kl", "infonce", "cosine", "mmd", "adv")
 
@@ -34,13 +35,12 @@ def main(argv=None):
     parser.add_argument("--method", choices=METHODS, required=True)
     parser.add_argument(
         "--weight",
-        choices=ALIGNMENT_WEIGHTS,
-        type=float,
-        help="fix a coefficient; otherwise search the five paper values",
+        type=nonnegative_float,
+        required=True,
+        help="alignment loss weight (finite and >= 0)",
     )
     args = parser.parse_args(argv)
-    weights = [args.weight] if args.weight is not None else ALIGNMENT_WEIGHTS
-    execute(args, "alignment", [{"method": args.method, "weight": w} for w in weights], attach)
+    execute(args, "alignment", {"method": args.method, "weight": args.weight}, attach)
     return 0
 
 
