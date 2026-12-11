@@ -7,6 +7,7 @@ import torch
 from mmctr.core import Batch, ContractError, ModelOutput
 from mmctr.models.common.multimodal import _PooledMultimodalModel
 from mmctr.models.common.layers import MultiLayerPerceptron
+from mmctr.models.common.components.fusion import ConcatenateFusion
 
 
 class _Segmentation(torch.nn.Module):
@@ -164,6 +165,7 @@ class SimCEN(_PooledMultimodalModel):
             batch_norm=self.batch_norm,
             activation=None,
         )
+        self.prediction_fusion = ConcatenateFusion(("ego", "view1", "view2"), hidden_dims[-1] // 3)
 
     def _contrastive_loss(
         self, ego: torch.Tensor, view1: torch.Tensor, view2: torch.Tensor
@@ -195,7 +197,8 @@ class SimCEN(_PooledMultimodalModel):
         ego, view1, view2 = torch.chunk(experts, chunks=3, dim=-1)
         view1 = ego + view1
         view2 = ego + view2
-        logits = self.out_put(torch.cat([ego, view1, view2], dim=-1))
+        fused = self.prediction_fusion({"ego": ego, "view1": view1, "view2": view2})
+        logits = self.out_put(fused.fused)
         auxiliary = self.auxiliary_weight * self._contrastive_loss(ego, view1, view2)
         return ModelOutput(
             logits,

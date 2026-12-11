@@ -1,6 +1,5 @@
 include README.md
 include LICENSE
-include CONTRIBUTING.md
 include environment.yml
 include data/README.md
 recursive-include configs *.yaml

@@ -115,8 +115,6 @@ def test_dmf_auxiliary_projection_trains_without_changing_ctr_forward():
         "m3srec",
         "mb",
         "dmf",
-        "simcen",
-        "gmmf",
         "pamd",
         "mmmlp",
     ],

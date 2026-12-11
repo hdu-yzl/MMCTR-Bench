@@ -10,7 +10,7 @@ Xiuqiang He, Zhong Ming.
 ## Requirements
 
 Linux, Python 3.8 and PyTorch 1.13; dependencies are listed in [pyproject.toml](pyproject.toml).
-Run the following from the repository root in the existing `bm` environment; for a fresh setup, see [environment setup](CONTRIBUTING.md#environment).
+Run the following from the repository root in the `bm` environment; for a fresh setup, create it from [environment.yml](environment.yml).
 
 ```bash
 conda activate bm

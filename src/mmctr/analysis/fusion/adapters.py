@@ -9,7 +9,7 @@ from mmctr.models.common.layers import MultiLayerPerceptron
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 from .operators import SEQUENCE_FUSIONS, build_diagnostic_fusion
 
-FORCED_WRAPPER_MODELS = frozenset({"lmf", "mtfn", "gmmf", "simcen"})
+FORCED_WRAPPER_MODELS = frozenset({"lmf", "mtfn"})
 
 
 class AdaptedFusionWrapper(_SequenceMultimodalModel):
@@ -19,7 +19,7 @@ class AdaptedFusionWrapper(_SequenceMultimodalModel):
         self, model_name: str, method: str, model_config: Mapping, data_config: Mapping
     ) -> None:
         if model_name not in FORCED_WRAPPER_MODELS:
-            raise ContractError("shared fusion wrapper supports LMF, MTFN, GMMF and SimCEN")
+            raise ContractError("shared fusion wrapper supports LMF and MTFN")
         super().__init__(model_config, data_config)
         self.study_model = model_name
         self.fusion_method = method

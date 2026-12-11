@@ -7,6 +7,7 @@ import torch
 from mmctr.core import Batch, ContractError, ModelOutput
 from mmctr.models.common.layers import MultiLayerPerceptron
 from mmctr.models.common.components import apply_feature_mask, apply_sequence_mask
+from mmctr.models.common.components.fusion import ConcatenateFusion
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 
 
@@ -162,6 +163,7 @@ class GMMF(_SequenceMultimodalModel):
             batch_norm=self.batch_norm,
             activation=None,
         )
+        self.prediction_fusion = ConcatenateFusion(("id",) + self.modal_names, self.projection_dim)
 
     def optimization_parameter_groups(self) -> Mapping[str, Tuple[torch.nn.Parameter, ...]]:
         """Return complete, disjoint parameter groups for external optimizer composition."""
@@ -269,9 +271,10 @@ class GMMF(_SequenceMultimodalModel):
         }
         user = self.project_user(batch)
         gates = {name: self.gates[name](user) for name in self.feature_names}
-        fields = [target["id"] * gates["id"]]
-        fields.extend(pooled[name] * gates[name] for name in self.modal_names)
-        logits = self.output(self.dnn(torch.cat(fields + [user], dim=-1)))
+        fields = {"id": target["id"] * gates["id"]}
+        fields.update({name: pooled[name] * gates[name] for name in self.modal_names})
+        fused = self.prediction_fusion(fields)
+        logits = self.output(self.dnn(torch.cat([fused.fused, user], dim=-1)))
         reconstruction = logits.new_zeros(())
         for name in self.modal_names:
             weight = self.reconstruction_weights[name]

@@ -5,8 +5,8 @@ from typing import Any, Dict
 import torch
 from mmctr.core import ContractError
 from mmctr.models.common.components.fusion import FusionOutput
-from mmctr.training.optimizers import build_optimizer
-from .operators import LOCAL_FUSIONS, build_diagnostic_fusion
+from mmctr.training.optimizers import PhasedAdam, build_optimizer
+from .operators import LOCAL_FUSIONS, build_diagnostic_fusion, validate_fusion_setting
 
 # Fusion module attributes replaced for each supported model.
 NATIVE_SITES = {
@@ -21,6 +21,8 @@ NATIVE_SITES = {
     "diff_msin": ("src_fusion",),
     "m3srec": ("target_fusion", "history_fusion"),
     "mb": ("fusion",),
+    "gmmf": ("prediction_fusion",),
+    "simcen": ("prediction_fusion",),
 }
 
 
@@ -94,8 +96,13 @@ def attach(trainer, setting):
     """Attach the selected fusion replacement or model-specific adapter to the trainer."""
 
     model, name, method = trainer.model, trainer.model_name, setting["method"]
+    validate_fusion_setting(name, method)
     if not hasattr(model, "feature_names") or len(model.feature_names) < 2:
         raise ContractError("fusion analysis requires a multimodal model")
+    if name == "gmmf":
+        optimizer = trainer.engine.optimizer
+        if not isinstance(optimizer, PhasedAdam) or optimizer.state:
+            raise ContractError("GMMF fusion must be attached before phased training starts")
     detail: Dict[str, Any]
     operator_config = setting.get("operator_config", {})
     if method in LOCAL_FUSIONS and name in NATIVE_SITES:
@@ -110,7 +117,9 @@ def attach(trainer, setting):
             interface = "mapping"
             width = getattr(old, "output_dim", model.projection_dim)
             dimension = model.projection_dim
-            if name in ("em3", "m3srec"):
+            if site == "prediction_fusion":
+                names, dimension = old.features, old.input_dim
+            elif name in ("em3", "m3srec"):
                 interface = "tokens"
                 names = getattr(model, "modal_names", names)
             elif name == "mb":
@@ -127,8 +136,12 @@ def attach(trainer, setting):
             "sites": list(sites),
             "pure_fusion_ablation": True,
             "downstream_dimensions": "unchanged via linear adapters",
-            "attention_diagnostics": "unavailable for substituted NAML/MB fusion",
         }
+        if name in ("naml", "mb"):
+            detail["attention_diagnostics"] = "unavailable for substituted NAML/MB fusion"
+        if name in ("gmmf", "simcen"):
+            detail["fusion_inputs"] = list(names)
+            detail["native_training_phases_preserved"] = True
     else:
         from .adapters import build_fusion_study_model
 
@@ -157,11 +170,17 @@ def attach(trainer, setting):
         trainer.engine.alternating_phases = ()
     result.to(trainer.engine.device)
     trainer.model = trainer.engine.model = result
-    trainer.engine.optimizer = build_optimizer(
-        result,
-        trainer.train_config["optim"],
-        trainer.train_config["lr"],
-        trainer.train_config["l2"],
-    )
+    if name == "gmmf":
+        # Keep phase settings and callbacks; include fusion parameters in the main group.
+        groups = model.optimization_parameter_groups()
+        for group in trainer.engine.optimizer.param_groups:
+            group["params"] = list(groups[group["phase"]])
+    else:
+        trainer.engine.optimizer = build_optimizer(
+            result,
+            trainer.train_config["optim"],
+            trainer.train_config["lr"],
+            trainer.train_config["l2"],
+        )
     trainer.run_context.update_metadata({"fusion_adaptation": detail})
     return detail
