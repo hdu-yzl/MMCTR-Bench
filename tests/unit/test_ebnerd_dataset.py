@@ -1,5 +1,6 @@
 """EB-NeRD source semantics, leakage boundaries and downstream contracts."""
 
+import json
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -424,6 +425,27 @@ def test_history_variant_preserves_parent_and_all_non_history_arrays(raw, tmp_pa
     assert batch.history_mask.shape == (3, 5)
     with pytest.raises(ContractError, match="different inputs"):
         resize_history(parent_path, raw, target, 4)
+
+
+def test_cli_defaults_to_full_dataset_and_retains_impressions_stage(
+    raw, tmp_path, monkeypatch, capsys
+):
+    from mmctr.data.datasets.ebnerd.__main__ import main
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data/raw").mkdir(parents=True)
+    raw.rename(tmp_path / "data/raw/ebnerd")
+    assert main([]) == 0
+    output = tmp_path / "data/processed/ebnerd"
+    manifest = validate_ebnerd(output)
+    assert json.loads(capsys.readouterr().out)["fingerprint"] == manifest.fingerprint
+    assert "id_features" in manifest.metadata
+    assert manifest.metadata["test_sampling"]["seed"] == 2025
+    assert main(["--impressions-only", "--output-dir", "first"]) == 0
+    first = validate_ebnerd(tmp_path / "first")
+    assert "test_sampling" not in first.metadata
+    assert main(["--sample-test-from", "first", "--seed", "12", "--output-dir", "second"]) == 0
+    assert validate_ebnerd(tmp_path / "second").metadata["test_sampling"]["seed"] == 12
 
 
 def test_prepare_cli_matches_stages_and_resumes_after_failure(raw, tmp_path, monkeypatch):

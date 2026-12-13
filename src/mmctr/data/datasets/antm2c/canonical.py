@@ -202,6 +202,8 @@ def _write_shard(
     split: str,
     shard_index: int,
     arrays: Mapping[str, np.ndarray],
+    *,
+    checkpoint: bool = False,
 ) -> Mapping[str, Any]:
     """Write and hash all arrays in a shard, then publish its directory atomically."""
 
@@ -222,12 +224,15 @@ def _write_shard(
             "dtype": str(values.dtype),
             "bytes": path.stat().st_size,
         }
-    os.replace(str(temporary), str(target))
-    return {
+    details = {
         "path": relative.as_posix(),
         "samples": int(arrays["labels"].shape[0]),
         "files": files,
     }
+    if checkpoint:
+        _atomic_json(temporary / "shard.json", details)
+    os.replace(str(temporary), str(target))
+    return details
 
 
 def _logical_record_digest_update(digest: Any, serialized: bytes) -> None:
@@ -360,6 +365,33 @@ def _aggregate_digest(values: Any) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def _tfrecord_metadata(state: Mapping[str, Any]) -> Dict[str, Any]:
+    title_conflicts = {
+        split: sum(
+            int(file_state["title_store_conflicts"])
+            for file_state in state["files"].values()
+            if file_state["split"] == split
+        )
+        for split in ("train", "val", "test")
+    }
+    image_conflicts = {
+        split: sum(
+            int(file_state["image_store_conflicts"])
+            for file_state in state["files"].values()
+            if file_state["split"] == split
+        )
+        for split in ("train", "val", "test")
+    }
+    return {
+        "event_id": "[source_file_index, source_row] within each split",
+        "source_record_sha256": {
+            key: value["source_record_sha256"] for key, value in state["files"].items()
+        },
+        "title_store_conflicts": title_conflicts,
+        "image_store_conflicts": image_conflicts,
+    }
+
+
 def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest:
     split_statistics: Dict[str, SplitStatistics] = {}
     domains: Dict[str, Dict[str, int]] = {}
@@ -392,22 +424,6 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
         )
         domains[split] = domain_counts
 
-    title_conflicts = {
-        split: sum(
-            int(file_state["title_store_conflicts"])
-            for file_state in state["files"].values()
-            if file_state["split"] == split
-        )
-        for split in ("train", "val", "test")
-    }
-    image_conflicts = {
-        split: sum(
-            int(file_state["image_store_conflicts"])
-            for file_state in state["files"].values()
-            if file_state["split"] == split
-        )
-        for split in ("train", "val", "test")
-    }
     item_feature_sha256 = {
         name: sha256_file(stage / "items" / "features" / (name + ".npy"))
         for name in ("text", "image")
@@ -429,14 +445,9 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
         splits=split_statistics,
         source_fingerprint=str(state["source_fingerprint"]),
         metadata={
-            "event_id": "[source_file_index, source_row] within each split",
-            "source_record_sha256": {
-                key: value["source_record_sha256"] for key, value in state["files"].items()
-            },
+            **state["source_metadata"],
             "output_shard_sha256": _aggregate_digest(state["shards"]),
             "item_feature_sha256": item_feature_sha256,
-            "title_store_conflicts": title_conflicts,
-            "image_store_conflicts": image_conflicts,
             "domain_counts": domains,
             "context_features": list(CONTEXT_INDICES),
         },
@@ -539,6 +550,7 @@ def convert_tfrecords(
             )
             processed += 1
 
+    state["source_metadata"] = _tfrecord_metadata(state)
     manifest = _finalize_manifest(stage, state)
     publish_dataset(stage, output_dir)
     (output_dir / state_path.name).unlink()

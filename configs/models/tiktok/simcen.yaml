@@ -29,19 +29,3 @@ training:
   optim: adam
   max_epochs: 20
   early_stop_patience: 5
-selection:
-  study_id: model-anomaly-audit-tiktok-simcen
-  trial_id: tiktok-simcen-search-0
-  run_id: 20261122T164805062053Z-cd285072e6-63cbefe0
-  seeds:
-  - 2025
-  validation_auc: 0.7591776895368059
-  validation_log_loss: 0.3913451083603663
-  search_protocol:
-    mode: explicit_diagnostic_candidates
-    selection: validation_auc
-    candidate_results: outputs/model-anomaly-audit
-    no_test_access_during_selection: true
-  source: outputs/model-anomaly-audit/selection-tiktok-simcen.json
-  sha256: 897fce2f0f9ccdde2a453213d1c0d7219e8369e74c9e14738eaa4ad475efb31a
-data_fingerprint: 526cc8bb3446c70b18d15dd9ab9b9f8f396757f3aca731c40927fe53bd849545

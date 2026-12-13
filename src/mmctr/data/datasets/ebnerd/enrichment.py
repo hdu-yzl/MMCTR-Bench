@@ -4,6 +4,7 @@ import hashlib
 import math
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -306,7 +307,7 @@ def enrich_ebnerd(source_dir, raw_dir, output_dir):
                     ("history_frequency", frequency),
                 ):
                     np.save(dest / (name + ".npy"), values)
-                print("Enriched", split, len(impression_ids), flush=True)
+                print("Enriched", split, len(impression_ids), file=sys.stderr, flush=True)
         metadata = dict(parent.metadata)
         metadata["structured_features"] = {
             "protocol": "hashed-snapshot-fixed-history-residual",

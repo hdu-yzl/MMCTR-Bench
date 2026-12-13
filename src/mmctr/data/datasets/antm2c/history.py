@@ -43,6 +43,23 @@ class InteractionHistory:
     history_length: int
 
 
+class ClickHistory:
+    """Scan ordered events for one user. All events at a timestamp see the same prefix."""
+
+    def __init__(self, length: int) -> None:
+        self.clicks: Deque[int] = deque(maxlen=length)
+        self.timestamp: Any = None
+        self.prefix: Tuple[int, ...] = ()
+
+    def observe(self, timestamp: Any, clicked_item: int) -> Tuple[int, ...]:
+        if timestamp != self.timestamp:
+            self.prefix = tuple(self.clicks)
+            self.timestamp = timestamp
+        if clicked_item:
+            self.clicks.append(clicked_item)
+        return self.prefix
+
+
 def build_histories(
     interactions: Iterable[Interaction],
     sequence_length: int,
@@ -60,11 +77,12 @@ def build_histories(
     # The stable event ID is the final tie-breaker for equal-timestamp repeats.
     records.sort(key=lambda record: (str(record.user_id), record.timestamp, record.event_id))
 
-    histories: Dict[Any, Deque[int]] = {}
+    histories: Dict[Any, ClickHistory] = {}
     output: List[InteractionHistory] = []
     for record in records:
-        history = histories.setdefault(record.user_id, deque(maxlen=sequence_length))
-        values = tuple(history)
+        history = histories.setdefault(record.user_id, ClickHistory(sequence_length))
+        clicked = record.item_index if record.label == float(positive_label) else 0
+        values = history.observe(record.timestamp, clicked)
         padding = (padding_id,) * (sequence_length - len(values))
         output.append(
             InteractionHistory(
@@ -73,9 +91,6 @@ def build_histories(
                 history_length=len(values),
             )
         )
-        # Append positive feedback after recording the current event's history.
-        if record.label == float(positive_label):
-            history.append(record.item_index)
     return output
 
 

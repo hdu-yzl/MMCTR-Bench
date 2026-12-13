@@ -1,85 +1,114 @@
 # Data Preparation
 
-Run from the repository root after [environment setup](../README.md#requirements).
-Inputs: `data/raw/<dataset>/`; output: `data/processed/<dataset>/`.
+After [environment setup](../README.md#requirements), arrange the downloaded
+files to match the directory tree for your dataset. Rename files or folders
+as needed. Run the command below each tree from the repository root to write
+training arrays and a manifest to `data/processed/<dataset>/`.
 
-The AntM2C, MicroLens and TikTok directories include reference manifests.
-Run preprocessing even if `manifest.json` is already present. The first run builds
-the arrays and writes a manifest for your inputs. Later runs reuse matching data.
-If a prepared directory is incomplete, keep it for inspection and build in a fresh
-directory using the [data path override](#data-paths).
+All four commands accept `--raw-dir`, `--output-dir` and `--seed`. Use `--help`
+to see dataset-specific options.
 
 ## AntM2C
 
-[ATEC](https://www.atecup.cn/OfficalDataSet): prepare the following TFRecords and feature arrays; allow about 161 GiB for the output.
+[AntM2C](https://www.atecup.cn/OfficalDataSet) contains clicks on Alipay services,
+interaction context, item titles and images. For this release, we standardized
+click history construction and text and image feature extraction.
+
+Keep the image archive compressed. Place the three CSV files and the
+[BERT](https://huggingface.co/google-bert/bert-base-multilingual-uncased)
+and [Chinese-CLIP](https://huggingface.co/OFA-Sys/chinese-clip-vit-base-patch16)
+checkpoints in the directories shown below. Add `--device cuda:0` to run the
+encoders on a GPU.
 
 ```text
-data/raw/antm2c/tfrecords/
-├── train*.tfrecord
-├── val*.tfrecord
-├── test*.tfrecord
-├── text_feature.npy
-└── image_feature.npy
+data/raw/antm2c/
+├── data/
+│   ├── antm2c_10m_part0
+│   ├── antm2c_10m_part1
+│   └── antm2c_10m_part2
+├── AntM2C_image.tar.gz
+├── bert/
+└── clip/
 ```
 
 ```bash
-python -m mmctr.data.datasets.antm2c.canonical \
-  --source-dir data/raw/antm2c/tfrecords --output-dir data/processed/antm2c
+python -m mmctr.data.datasets.antm2c
 ```
 
 ## MicroLens
 
-[MicroLens](https://github.com/westlake-repl/MicroLens): place `train.parquet` and `item_feature.parquet` in `data/raw/microlens/`.
+[MicroLens](https://github.com/westlake-repl/MicroLens) pairs short-video
+interactions and viewing histories with BERT text and CLIP image embeddings.
+The benchmark splits the labeled interactions into 80% training, 10% validation
+and 10% test data.
+
+Place both Parquet files directly in the dataset directory.
+
+```text
+data/raw/microlens/
+├── train.parquet
+└── item_feature.parquet
+```
 
 ```bash
-python - <<'PY'
-from pathlib import Path
-from mmctr.data.datasets.microlens.preprocessing import prepare_microlens
-
-prepare_microlens(Path("data/raw/microlens"), Path("data/processed/microlens"))
-PY
+python -m mmctr.data.datasets.microlens
 ```
 
 ## TikTok
 
-[TikTok](https://github.com/HKUDS/MMSSL): place `train.json`, `val.json`, `test.json`,
-`text_feat.npy`, `image_feat.npy` and `audio_feat.npy` in `data/raw/tiktok/`.
+[TikTok](https://github.com/HKUDS/MMSSL) provides short-video interaction
+sequences and text, image and audio features. The benchmark keeps the supplied
+training, validation and test splits when generating click prediction samples.
+
+Place the three split files and the three feature arrays in the same directory.
+
+```text
+data/raw/tiktok/
+├── train.json
+├── val.json
+├── test.json
+├── text_feat.npy
+├── image_feat.npy
+└── audio_feat.npy
+```
 
 ```bash
-python - <<'PY'
-from pathlib import Path
-from mmctr.data.datasets.tiktok.preprocessing import prepare_tiktok
-
-prepare_tiktok(Path("data/raw/tiktok"), Path("data/processed/tiktok"))
-PY
+python -m mmctr.data.datasets.tiktok
 ```
 
 ## EB-NeRD
 
-[EB-NeRD](https://recsys.eb.dk/dataset/): extract the small dataset and embedding archives into this layout:
+[EB-NeRD](https://recsys.eb.dk/dataset/) records which news articles readers
+saw and clicked on the Danish news site Ekstra Bladet. The benchmark uses the
+small dataset and the supplied article text and image embeddings.
+
+Extract the small dataset into `ebnerd_small/` and the embeddings into `artifacts/`.
 
 ```text
 data/raw/ebnerd/
 ├── ebnerd_small/
 │   ├── articles.parquet
-│   ├── train/behaviors.parquet
-│   ├── train/history.parquet
-│   ├── validation/behaviors.parquet
-│   └── validation/history.parquet
+│   ├── train/
+│   │   ├── behaviors.parquet
+│   │   └── history.parquet
+│   └── validation/
+│       ├── behaviors.parquet
+│       └── history.parquet
 └── artifacts/
-    ├── Ekstra_Bladet_image_embeddings/image_embeddings.parquet
-    └── google_bert_base_multilingual_cased/bert_base_multilingual_cased.parquet
+    ├── Ekstra_Bladet_image_embeddings/
+    │   └── image_embeddings.parquet
+    └── google_bert_base_multilingual_cased/
+        └── bert_base_multilingual_cased.parquet
 ```
 
 ```bash
-python -m mmctr.data.datasets.ebnerd --prepare \
-  --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd \
-  --config-output .tmp/ebnerd-catalog.yaml
+python -m mmctr.data.datasets.ebnerd
 ```
 
 ## Data Paths
 
-Paths and feature selections are in `configs/datasets/catalog.yaml`; each processed directory needs its `manifest.json` and arrays.
+The default paths and feature selections are in `configs/datasets/catalog.yaml`.
+If you choose a custom output directory, point training to the same location.
 
 | Option | Usage |
 |---|---|
@@ -87,7 +116,7 @@ Paths and feature selections are in `configs/datasets/catalog.yaml`; each proces
 | `--dataset-config` | Select a custom catalog for training, tuning or analysis. |
 
 ```bash
-export MMCTR_TIKTOK_DATA_DIR=data/processed/tiktok
-python -m mmctr.cli train --dataset-name ebnerd --model-name dnn \
-  --dataset-config .tmp/ebnerd-catalog.yaml
+python -m mmctr.data.datasets.tiktok --output-dir data/processed/tiktok-custom
+export MMCTR_TIKTOK_DATA_DIR="$PWD/data/processed/tiktok-custom"
+python -m mmctr.cli train --dataset-name tiktok --model-name dnn
 ```

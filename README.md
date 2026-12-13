@@ -14,18 +14,17 @@ Run the following from the repository root in the `bm` environment; for a fresh 
 
 ```bash
 conda activate bm
-python -m pip install -e '.[training,data]'
+python -m pip install -e '.[training,data,multimodal]'
 ```
 
 ## Data Preprocessing
 
-Download [AntM2C](https://www.atecup.cn/OfficalDataSet), [MicroLens](https://github.com/westlake-repl/MicroLens), [TikTok](https://github.com/HKUDS/MMSSL), and [EB-NeRD](https://recsys.eb.dk/dataset/) into dataset subdirectories under `data/raw/` using the [required file layouts](data/README.md).
-See [data preparation](data/README.md) for all four datasets; for example, prepare EB-NeRD with:
+See the [data preparation guide](data/README.md) for download links, file layouts and preprocessing commands for each dataset.
+
+Example
 
 ```bash
-python -m mmctr.data.datasets.ebnerd --prepare \
-  --raw-dir data/raw/ebnerd --output-dir data/processed/ebnerd \
-  --config-output .tmp/ebnerd-catalog.yaml
+python -m mmctr.data.datasets.antm2c --device cuda:0
 ```
 
 ## Usage

@@ -1,4 +1,4 @@
-"""Strict, deterministic replay of bounded AntM2C raw-event inputs."""
+"""Read the original AntM2C event parts and apply the benchmark time boundaries."""
 
 import csv
 from dataclasses import dataclass
@@ -79,7 +79,7 @@ def iter_raw_events(
         if path.name in seen_names:
             raise ContractError("AntM2C raw event part names must be unique")
         seen_names.add(path.name)
-        with path.open("r", encoding="utf-8", newline="") as stream:
+        with path.open("r", encoding="utf-8-sig", newline="") as stream:
             reader = csv.DictReader(stream)
             missing = [
                 name for name in RAW_REQUIRED_FIELDS if name not in (reader.fieldnames or ())
@@ -89,6 +89,10 @@ def iter_raw_events(
             for source_row, values in enumerate(reader):
                 if limit_per_part is not None and source_row >= limit_per_part:
                     break
+                if any(values[field] is None for field in RAW_REQUIRED_FIELDS):
+                    raise ContractError(
+                        "truncated AntM2C row {} in {}".format(source_row, path.name)
+                    )
                 try:
                     timestamp = datetime.strptime(values["log_time"], "%Y-%m-%d %H:%M:%S")
                     label = float(values["label"])

@@ -104,6 +104,12 @@ def load_dataset_catalog(
         },
         id_fields_num=2 + metadata.get("id_features", {}).get("extra_fields", 0),
     )
+    if name == "antm2c" and "max_encoded_id" in metadata:
+        data.update(
+            id_feature_num=metadata["max_encoded_id"],
+            min_item_id=manifest.id_offsets["item"] + 1,
+            min_user_id=1,
+        )
     if name == "ebnerd":
         fields = metadata.get("id_features", {})
         data.update(

@@ -1,7 +1,6 @@
 """Prepare and validate EB-NeRD data."""
 
 import argparse
-import json
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -9,6 +8,7 @@ import yaml
 
 from mmctr.data.manifest import DatasetManifest
 
+from ..cli import preparation_parser, print_manifest
 from .preprocessing import dataset_config, prepare_ebnerd, validate_ebnerd
 from .sampling import sample_ebnerd_test
 
@@ -36,17 +36,16 @@ def prepare_all(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--raw-dir", type=Path, default=Path("data/raw/ebnerd"))
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        help="Output directory; defaults to data/processed/ebnerd or a stage under --work-dir",
-    )
+    parser = preparation_parser("ebnerd", __doc__)
+    # Intermediate stages default to subdirectories of the selected work directory.
+    parser.set_defaults(output_dir=None)
     parser.add_argument("--work-dir", type=Path, default=Path(".tmp/ebnerd-prepare"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
-        "--prepare", action="store_true", help="Build and verify the dataset through all stages"
+        "--prepare", action="store_true", help="Build and verify all stages (default)"
+    )
+    mode.add_argument(
+        "--impressions-only", action="store_true", help="Prepare only the initial impressions"
     )
     parser.add_argument("--sequence-length", type=int, default=5)
     mode.add_argument("--verify-only", action="store_true")
@@ -55,7 +54,9 @@ def _build_parser() -> argparse.ArgumentParser:
     mode.add_argument("--enrich-from", type=Path)
     mode.add_argument("--ids-from", type=Path)
     parser.add_argument("--test-fraction", type=float, default=0.1)
-    parser.add_argument("--sampling-seed", type=int, default=2025)
+    parser.add_argument(
+        "--seed", "--sampling-seed", type=int, default=2025, help="Test sampling seed"
+    )
     return parser
 
 
@@ -64,27 +65,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     if not 0 < args.test_fraction <= 1:
         parser.error("--test-fraction must be in (0, 1]")
-    if not 0 <= args.sampling_seed < 2**32:
-        parser.error("--sampling-seed must be in [0, 2**32)")
+    if not 0 <= args.seed < 2**32:
+        parser.error("--seed must be in [0, 2**32)")
     if args.output_dir is None:
-        if args.prepare or args.verify_only or args.ids_from:
-            args.output_dir = Path("data/processed/ebnerd")
+        if args.impressions_only:
+            args.output_dir = args.work_dir / "impressions"
         elif args.enrich_from:
             args.output_dir = args.work_dir / "attributes"
         elif args.sample_test_from:
             args.output_dir = args.work_dir / "sampled"
         else:
-            args.output_dir = args.work_dir / "impressions"
-    if args.prepare:
-        manifest = prepare_all(
-            raw_dir=args.raw_dir,
-            output_dir=args.output_dir,
-            work_dir=args.work_dir,
-            sequence_length=args.sequence_length,
-            test_fraction=args.test_fraction,
-            sampling_seed=args.sampling_seed,
-        )
-    elif args.verify_only:
+            args.output_dir = Path("data/processed/ebnerd")
+    if args.verify_only:
         manifest = validate_ebnerd(args.output_dir)
     elif args.ids_from:
         from .id_features import prepare_id_features
@@ -96,17 +88,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         manifest = enrich_ebnerd(args.enrich_from, args.raw_dir, args.output_dir)
     elif args.sample_test_from:
         manifest = sample_ebnerd_test(
-            args.sample_test_from, args.output_dir, args.test_fraction, args.sampling_seed
+            args.sample_test_from, args.output_dir, args.test_fraction, args.seed
         )
-    else:
+    elif args.impressions_only:
         manifest = prepare_ebnerd(args.raw_dir, args.output_dir, args.sequence_length)
+    else:
+        manifest = prepare_all(
+            raw_dir=args.raw_dir,
+            output_dir=args.output_dir,
+            work_dir=args.work_dir,
+            sequence_length=args.sequence_length,
+            test_fraction=args.test_fraction,
+            sampling_seed=args.seed,
+        )
     if args.config_output:
         args.config_output.parent.mkdir(parents=True, exist_ok=True)
         args.config_output.write_text(
             yaml.safe_dump({"ebnerd": dataset_config(manifest, args.output_dir)}, sort_keys=False),
             encoding="utf-8",
         )
-    print(json.dumps(manifest.to_dict(), indent=2, sort_keys=True))
+    print_manifest(manifest)
     return 0
 
 
