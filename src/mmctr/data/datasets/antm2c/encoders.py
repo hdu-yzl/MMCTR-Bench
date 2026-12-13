@@ -6,19 +6,18 @@ import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Dict, Mapping, Sequence
+from typing import Any, Dict, Mapping, Protocol, Sequence
 
 import numpy as np
 
 from mmctr.core import ContractError
+from mmctr.data.datasets.arrays import sha256_file
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+class BatchEncoder(Protocol):
+    """Encode a batch of text strings or images into feature rows."""
+
+    def encode(self, values: Sequence[Any]) -> np.ndarray: ...
 
 
 @dataclass(frozen=True)
@@ -50,7 +49,7 @@ def fingerprint_checkpoint(root: Path) -> CheckpointIdentity:
     aggregate = hashlib.sha256()
     for path in paths:
         relative = path.relative_to(root).as_posix()
-        digest = _sha256_file(path)
+        digest = sha256_file(path)
         files[relative] = digest
         aggregate.update(relative.encode("utf-8"))
         aggregate.update(b"\0")
@@ -152,6 +151,7 @@ class ChineseClipImageEncoder:
 
 
 __all__ = [
+    "BatchEncoder",
     "BertPoolerEncoder",
     "CheckpointIdentity",
     "ChineseClipImageEncoder",

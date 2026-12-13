@@ -35,12 +35,13 @@ training = [
 ]
 ci = [
     "Pillow>=9,<11",
-    "pandas>=1.2,<2.1",
     "pyarrow>=8,<18",
     "tensorflow>=2.12.1,<2.13",
 ]
 data = [
     "pyarrow>=8,<18",
+]
+tfrecord = [
     "tensorflow>=2.12.1,<2.13",
 ]
 multimodal = [
@@ -53,7 +54,6 @@ dev = [
     "pytest>=7,<9",
     "pytest-cov>=4,<6",
     "ruff>=0.5,<0.9",
-    "tomli>=2,<3",
     "types-PyYAML>=6,<7",
 ]
 

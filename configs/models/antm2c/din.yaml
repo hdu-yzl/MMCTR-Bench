@@ -10,9 +10,6 @@ model:
   - 32
   dropout: 0.0
   batch_norm: true
-  seq_pooling_method: din
-  modal_fusion_method: cat
-  seq_modeling: true
 training:
   lr: 0.001
   l2: 1.0e-07

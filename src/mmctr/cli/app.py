@@ -30,7 +30,8 @@ def _run_train(arguments: argparse.Namespace) -> int:
     """Set thread limits before importing the training libraries."""
 
     overrides = parameter_overrides(arguments)
-    _configure_threads(arguments.num_threads)
+    if arguments.num_threads is not None:
+        _configure_threads(arguments.num_threads)
     from mmctr.training.entrypoint import Trainer
 
     trainer = Trainer(
@@ -82,14 +83,15 @@ def _list_quantizers(_arguments: argparse.Namespace) -> int:
     return 0
 
 
-def _add_train_arguments(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--dataset-name", default="antm2c")
+def add_train_arguments(parser: argparse.ArgumentParser) -> None:
+    """Use the same options and training handler for both module entry points."""
+    parser.add_argument("--dataset-name", "--dataset_name", default="antm2c")
     parser.add_argument(
         "--dataset-config", default=None, help="Explicit dataset catalog YAML for this run"
     )
-    parser.add_argument("--model-name", default="dnn")
+    parser.add_argument("--model-name", "--model_name", default="dnn")
     parser.add_argument("--cuda", type=int, default=None)
-    parser.add_argument("--output-root", default=None)
+    parser.add_argument("--output-root", "--output_root", default=None)
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument(
         "--model-config-dir", type=Path, help="parameter root (default: configs/models)"
@@ -107,7 +109,7 @@ def _add_train_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--strict-data-match",
         action="store_true",
-        help="require the current manifest to match saved parameter-selection provenance",
+        help="check the dataset fingerprint if specified in a custom model YAML",
     )
     parser.add_argument("--num-threads", type=int, default=8)
     add_parameter_arguments(parser)
@@ -120,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     train = subparsers.add_parser("train", help="run an isolated training task")
-    _add_train_arguments(train)
+    add_train_arguments(train)
 
     validate = subparsers.add_parser(
         "validate-config", help="validate and resolve a training YAML file"
@@ -143,13 +145,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def dispatch(parser: argparse.ArgumentParser, argv: Optional[Sequence[str]]) -> int:
     """Parse command-line arguments and dispatch to the selected command handler."""
-
-    parser = build_parser()
     arguments = parser.parse_args(argv)
     try:
         return int(arguments.handler(arguments))
     except (FileNotFoundError, ValueError) as error:
         parser.error(str(error))
     return 2
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    return dispatch(build_parser(), argv)

@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import torch
 
 from mmctr.core import ContractError
@@ -20,7 +21,7 @@ class MicroLensDatasetTests(unittest.TestCase):
             raw_dir = root / "raw"
             output_dir = root / "processed"
             raw_dir.mkdir()
-            item_features = pd.DataFrame(
+            item_features = pa.table(
                 {
                     "item_id": [1, 2, 3],
                     "txt_emb_BERT": [
@@ -35,8 +36,8 @@ class MicroLensDatasetTests(unittest.TestCase):
                     ],
                 }
             )
-            item_features.to_parquet(raw_dir / "item_feature.parquet", index=False)
-            interactions = pd.DataFrame(
+            pq.write_table(item_features, raw_dir / "item_feature.parquet")
+            interactions = pa.table(
                 {
                     "user_id": np.arange(1, 11),
                     "item_seq": [
@@ -55,7 +56,7 @@ class MicroLensDatasetTests(unittest.TestCase):
                     "label": [0, 1, 0, 1, 0, 1, 0, 1, 0, 1],
                 }
             )
-            interactions.to_parquet(raw_dir / "train.parquet", index=False)
+            pq.write_table(interactions, raw_dir / "train.parquet")
 
             write_manifest(output_dir, name="microlens")
             manifest = prepare_microlens(raw_dir, output_dir, sequence_length=2, seed=7)

@@ -11,9 +11,6 @@ model:
   - 480
   dropout: 0.0
   batch_norm: true
-  modal_fusion_method: cat
-  seq_pooling_method: mean
-  seq_modeling: false
   cl_temperature: 0.1
   alpha: 0.05
   ego_dropout: 0.0

@@ -113,7 +113,7 @@ If you choose a custom output directory, point training to the same location.
 | Option | Usage |
 |---|---|
 | `MMCTR_<DATASET>_DATA_DIR` | Override a processed data directory; use an uppercase dataset name. |
-| `--dataset-config` | Select a custom catalog for training, tuning or analysis. |
+| `--dataset-config` | Select a custom catalog for training or analysis. |
 
 ```bash
 python -m mmctr.data.datasets.tiktok --output-dir data/processed/tiktok-custom

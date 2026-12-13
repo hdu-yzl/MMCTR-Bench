@@ -5,10 +5,9 @@ from typing import Dict, Mapping, Tuple
 import torch
 
 from mmctr.core import Batch, ContractError, ModelOutput
-from mmctr.models.common.multimodal import _MAFFusion
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 from mmctr.models.common.layers import DinAttention, MultiLayerPerceptron
-from mmctr.models.common.components import apply_sequence_mask
+from mmctr.models.common.components import MAFFusion, apply_sequence_mask
 
 
 class _GradientReversal(torch.autograd.Function):
@@ -121,7 +120,7 @@ class MARN(_SequenceMultimodalModel):
         if self.auxiliary_weight < 0.0:
             raise ContractError("MARN lambda0 must be non-negative")
         self.split = _ModalitySplit(self.projection_dim, self.feature_names)
-        self.private_fusion = _MAFFusion(self.feature_names, self.projection_dim)
+        self.private_fusion = MAFFusion(self.feature_names, self.projection_dim)
         self.adversarial = _AdversarialModalityEncoder(self.projection_dim, self.feature_names)
         self.specific_classifier = _ModalitySpecificClassifier(
             self.projection_dim, self.feature_names

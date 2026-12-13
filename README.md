@@ -9,8 +9,8 @@ Xiuqiang He, Zhong Ming.
 
 ## Requirements
 
-Linux, Python 3.8 and PyTorch 1.13; dependencies are listed in [pyproject.toml](pyproject.toml).
-Run the following from the repository root in the `bm` environment; for a fresh setup, create it from [environment.yml](environment.yml).
+Use Linux, Python 3.8 and PyTorch 1.13. For a fresh setup, create the `bm` environment
+from [environment.yml](environment.yml). Run these commands from the repository root.
 
 ```bash
 conda activate bm
@@ -58,7 +58,8 @@ python -m mmctr.analysis.robustness.run --dataset antm2c --model simcen --probab
 
 ## Models
 
-The benchmark includes five ID-only baselines, 16 multimodal methods; see [model list](configs/models/README.md#models).
+The [23 models](configs/models/README.md#models) include five ID-only baselines,
+16 multimodal methods and two additional DNN variants.
 Use the listed names with `--model`, or `--models dmf,qarm,psrq` to train a subset.
 
 ```bash

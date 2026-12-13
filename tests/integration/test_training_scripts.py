@@ -176,6 +176,7 @@ def test_trainer_seed_reaches_initialization_and_run_artifacts(tmp_path, monkeyp
     from mmctr.config import load_yaml_mapping
     from mmctr.core import Batch, ModelOutput
     from mmctr.training.entrypoint import Trainer
+    from tests.fixtures.manifests import write_manifest
     from tests.unit.test_training_engine import TinyLoader
 
     class SeededModel(torch.nn.Module):
@@ -187,9 +188,7 @@ def test_trainer_seed_reaches_initialization_and_run_artifacts(tmp_path, monkeyp
             return ModelOutput(self.linear(batch.item_features["score"]))
 
     monkeypatch.setenv("MMCTR_TIKTOK_DATA_DIR", str(tmp_path))
-    (tmp_path / "manifest.json").write_bytes(
-        (PROJECT_ROOT / "data/processed/tiktok/manifest.json").read_bytes()
-    )
+    write_manifest(tmp_path)
     monkeypatch.setenv("MMCTR_OUTPUT_ROOT", str(tmp_path / "environment-runs"))
     initial_weights = []
     for seed in (2025, 2025, 2026):

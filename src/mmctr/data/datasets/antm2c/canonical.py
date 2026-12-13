@@ -22,7 +22,6 @@ from mmctr.data.datasets.arrays import (
 )
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
-from .array_store import USER_TEXT_CONTEXT_FIELDS
 from .tfrecord_layout import AntM2CTFRecordLayout, discover_tfrecords
 
 
@@ -253,7 +252,12 @@ def _process_source_file(
     read_batch_size: int,
     state_path: Path,
 ) -> None:
-    import tensorflow as tf
+    try:
+        import tensorflow as tf
+    except ModuleNotFoundError as error:
+        if error.name != "tensorflow":
+            raise
+        raise ContractError("TFRecord import requires the optional 'tfrecord' extra") from error
 
     key = "{}:{}".format(split, path.name)
     file_state = state["files"].setdefault(
@@ -709,7 +713,7 @@ class AntM2CCanonicalLoader:
                     arrays["domain"][start:stop], torch.float32
                 )
                 context_features["text"] = torch.cat(
-                    [context_features[name] for name in USER_TEXT_CONTEXT_FIELDS], dim=-1
+                    [context_features[name] for name in CONTEXT_INDICES], dim=-1
                 )
                 item_features: Dict[str, torch.Tensor] = {
                     "id": self._tensor(item_ids[:, None], torch.long)

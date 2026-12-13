@@ -133,3 +133,22 @@ def test_public_train_cli_forwards_seed():
         assert main(["train", "--seed", "2029"]) == 0
     assert trainer.call_args.kwargs["seed"] == 2029
     trainer.return_value.run.assert_called_once()
+
+
+def test_training_entrypoints_share_parameters_and_validation_mode():
+    from unittest.mock import patch
+
+    from mmctr.cli.app import main
+    from mmctr.training.entrypoint import main as train
+
+    options = ["--seed", "7", "--lr", "0.002", "--validation-only", "--no-checkpoints"]
+    with patch("mmctr.training.entrypoint.Trainer") as trainer, patch(
+        "mmctr.cli.app._configure_threads"
+    ):
+        assert main(["train", "--dataset-name", "tiktok", "--model-name", "dmf", *options]) == 0
+        expected = trainer.call_args
+        trainer.return_value.run.assert_called_once_with(evaluate_test=False)
+        trainer.reset_mock()
+        assert train(["--dataset_name", "tiktok", "--model_name", "dmf", *options]) == 0
+        assert trainer.call_args == expected
+        trainer.return_value.run.assert_called_once_with(evaluate_test=False)

@@ -7,13 +7,13 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import torch
 
+from mmctr.cli.app import add_train_arguments, dispatch
 from mmctr.config import (
     MODEL_TRAINING_KEYS,
     load_dataset_catalog,
     load_model_config,
     resolve_training_config,
 )
-from mmctr.config.overrides import add_parameter_arguments, parameter_overrides
 from mmctr.core import RunResult
 from mmctr.data import ensure_canonical_loader, get_data_loader
 from mmctr.models.common.registry import (
@@ -319,42 +319,14 @@ class Trainer:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Train an MMCTR model")
-    parser.add_argument("--dataset-name", "--dataset_name", default="antm2c")
-    parser.add_argument("--model-name", "--model_name", default="dnn")
-    parser.add_argument("--cuda", type=int, default=None)
-    parser.add_argument("--output-root", "--output_root", default=None)
-    parser.add_argument("--seed", type=int, default=None)
-    parser.add_argument("--no-checkpoints", action="store_true")
-    parser.add_argument("--strict-data-match", action="store_true")
-    parser.add_argument("--dataset-config")
-    parser.add_argument("--model-config-dir", type=Path)
-    parser.add_argument("--validation-only", action="store_true")
-    add_parameter_arguments(parser)
+    add_train_arguments(parser)
+    # Direct invocations inherit the caller's thread settings.
+    parser.set_defaults(num_threads=None)
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = build_parser()
-    arguments = parser.parse_args(argv)
-    try:
-        overrides = parameter_overrides(arguments)
-    except (ValueError, FileNotFoundError) as error:
-        parser.error(str(error))
-    trainer = Trainer(
-        dataset_name=arguments.dataset_name,
-        model_name=arguments.model_name,
-        cuda=arguments.cuda,
-        output_root=arguments.output_root,
-        seed=arguments.seed,
-        save_checkpoints=not arguments.no_checkpoints,
-        validate_model_data=arguments.strict_data_match,
-        dataset_config_path=arguments.dataset_config,
-        model_config_dir=arguments.model_config_dir,
-        model_overrides=overrides.get("model"),
-        training_overrides=overrides.get("training"),
-    )
-    trainer.run(evaluate_test=not arguments.validation_only)
-    return 0
+    return dispatch(build_parser(), argv)
 
 
 if __name__ == "__main__":

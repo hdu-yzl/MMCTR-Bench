@@ -1,14 +1,13 @@
 # Model Parameters
 
 Default model and training parameters are stored in `configs/models/<dataset>/<model>.yaml`.
-After tuning, save the chosen parameters in the corresponding YAML file to use them as defaults.
+Edit the YAML file to change the defaults or use command-line options for a single run.
 
 | Key | Contents |
 |---|---|
 | `model` | Model parameters, including dropout and layer sizes. |
 | `training` | `lr`, `l2`, `batch_size`, `optim`, `max_epochs`, `early_stop_patience`. |
 | `pretraining` | PSRQ quantizer training settings. |
-| `selection` | Validation scores and parameter-selection record. |
 
 ```bash
 python -m mmctr.cli validate-config --config configs/models/tiktok/dmf.yaml
@@ -42,4 +41,4 @@ python -m mmctr.quantization.ensure --dataset-name tiktok --cuda 0
 | `--config` | Per-run YAML overrides; batch training applies them to all selected CTR models. |
 | `--validation-only` | Train and validate without evaluating test. |
 | `--model-config-dir` | Read model parameters from another directory (`mmctr train`). |
-| `--strict-data-match` | For `mmctr train`: require the current data to match parameter-selection provenance. |
+| `--strict-data-match` | With `mmctr train`, check a dataset fingerprint if supplied in a custom model YAML. |

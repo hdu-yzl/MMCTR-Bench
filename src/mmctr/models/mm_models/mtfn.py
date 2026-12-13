@@ -5,7 +5,8 @@ from typing import Mapping
 import torch
 
 from mmctr.core import Batch, ModelOutput
-from mmctr.models.common.multimodal import _MTFNFusion, _PooledMultimodalModel
+from mmctr.models.common.components import MTFNFusion
+from mmctr.models.common.multimodal import _PooledMultimodalModel
 
 
 class MTFN(_PooledMultimodalModel):
@@ -14,8 +15,8 @@ class MTFN(_PooledMultimodalModel):
     def __init__(self, model_config: Mapping, data_config: Mapping) -> None:
         super().__init__(model_config, data_config)
         rank = int(model_config.get("rank", 20))
-        self.target_fusion = _MTFNFusion(self.feature_names, self.projection_dim, rank)
-        self.history_fusion = _MTFNFusion(self.history_feature_names, self.projection_dim, rank)
+        self.target_fusion = MTFNFusion(self.feature_names, self.projection_dim, rank)
+        self.history_fusion = MTFNFusion(self.history_feature_names, self.projection_dim, rank)
         self.dnn, self.out_put = self.make_predictor(self.projection_dim * 2)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:

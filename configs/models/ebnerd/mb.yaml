@@ -7,8 +7,6 @@ model:
   - 256
   dropout: 0.0
   batch_norm: true
-  seq_pooling_method: mean
-  seq_modeling: false
   sensitive_modal: image
   insensitive_modal: text
   mb_balance_weight: 0.1

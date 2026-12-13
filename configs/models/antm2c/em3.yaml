@@ -7,8 +7,6 @@ model:
   - 256
   dropout: 0.0
   batch_norm: true
-  modal_fusion_method: cat
-  seq_modeling: true
   query_num: 5
   cic_tau: 0.1
   cic_weight: 0.1

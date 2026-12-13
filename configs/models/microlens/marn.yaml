@@ -7,9 +7,6 @@ model:
   - 256
   dropout: 0.0
   batch_norm: true
-  seq_pooling_method: mean
-  modal_fusion_method: cat
-  seq_modeling: true
   lambda0: 0.05
 training:
   lr: 0.001

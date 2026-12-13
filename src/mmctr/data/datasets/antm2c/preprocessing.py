@@ -23,8 +23,12 @@ from .canonical import (
     _finalize_manifest,
     _write_shard,
 )
-from .encoders import BertPoolerEncoder, ChineseClipImageEncoder, fingerprint_checkpoint
-from .extraction import BatchEncoder
+from .encoders import (
+    BatchEncoder,
+    BertPoolerEncoder,
+    ChineseClipImageEncoder,
+    fingerprint_checkpoint,
+)
 from .history import ClickHistory
 from .raw import TRAIN_CUTOFF, VALIDATION_CUTOFF, iter_raw_events
 from .schema import ANTM2C_FIELDS, FeatureOwner

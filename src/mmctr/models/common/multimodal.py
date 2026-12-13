@@ -8,32 +8,11 @@ from mmctr.core import Batch, ContractError
 from mmctr.models.common.base import BaseSeqModel, HistoryCapability
 from mmctr.models.common.layers import FeatureEmbedding, MultiLayerPerceptron
 from mmctr.models.common.components import (
-    ConcatenateFusion,
-    LowRankFusion,
-    MAFFusion,
-    MTFNFusion,
-    MeanFusion,
     ModalityFusion,
     NamedFeatureProjector,
-    SumFusion,
+    create_fusion,
     feature_presence,
 )
-
-_ConcatFusion = ConcatenateFusion
-
-
-def _ReduceFusion(features: Sequence[str], dimension: int, reduction: str) -> ModalityFusion:
-    fusion_class = MeanFusion if reduction == "mean" else SumFusion
-    return fusion_class(features, dimension)
-
-
-_MAFFusion = MAFFusion
-
-
-_LowRankFusion = LowRankFusion
-
-
-_MTFNFusion = MTFNFusion
 
 
 def _build_fusion(
@@ -46,16 +25,12 @@ def _build_fusion(
     method = str(method).lower()
     if not features:
         raise ContractError("multimodal fusion requires at least one feature")
-    if method == "cat":
-        return _ConcatFusion(features, dimension)
-    if method in {"add", "mean"}:
-        return _ReduceFusion(features, dimension, method)
-    if method == "maf":
-        return _MAFFusion(features, dimension)
+    if method in {"cat", "add", "mean", "maf"}:
+        return create_fusion(method, features, dimension)
     if method == "lmf":
-        return _LowRankFusion(features, dimension, rank, output_dim)
+        return create_fusion(method, features, dimension, rank, output_dim)
     if method == "mtfn":
-        return _MTFNFusion(features, dimension, rank)
+        return create_fusion(method, features, dimension, rank)
     raise ContractError(
         "simple canonical models support cat/add/mean/maf/lmf/mtfn fusion; got {!r}".format(method)
     )
@@ -169,4 +144,4 @@ class _PooledMultimodalModel(BaseSeqModel):
         return hidden, output
 
 
-__all__ = ["_LowRankFusion", "_MAFFusion", "_MTFNFusion", "_PooledMultimodalModel", "_build_fusion"]
+__all__ = ["_PooledMultimodalModel", "_build_fusion"]

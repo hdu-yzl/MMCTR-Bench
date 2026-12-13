@@ -1,10 +1,8 @@
-"""Deterministic item indexing and deduplicated AntM2C feature storage."""
+"""Deterministic AntM2C item indexing for raw event replay."""
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple, Union
-
-import numpy as np
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 from mmctr.core import ContractError
 
@@ -67,90 +65,4 @@ def build_item_index(original_ids: Iterable[Any]) -> ItemIndex:
     return ItemIndex(mapping, tuple(reverse))
 
 
-@dataclass(frozen=True)
-class FeatureStoreAudit:
-    missing_by_feature: Mapping[str, Tuple[Any, ...]]
-
-    def __post_init__(self) -> None:
-        values = {name: tuple(missing) for name, missing in self.missing_by_feature.items()}
-        object.__setattr__(self, "missing_by_feature", MappingProxyType(values))
-
-
-@dataclass(frozen=True)
-class ItemFeatureStore:
-    """Single item-indexed feature source shared by target and history gathers."""
-
-    index: ItemIndex
-    features: Mapping[str, np.ndarray]
-
-    def __post_init__(self) -> None:
-        copied: Dict[str, np.ndarray] = {}
-        expected_rows = self.index.item_count + 1
-        for name, values in self.features.items():
-            array = np.asarray(values)
-            if array.ndim != 2:
-                raise ContractError("item feature {!r} must have shape [N, D]".format(name))
-            if array.shape[0] != expected_rows:
-                raise ContractError("item feature {!r} row count does not match index".format(name))
-            if not np.issubdtype(array.dtype, np.floating):
-                raise ContractError("item feature {!r} must use a floating dtype".format(name))
-            if not np.isfinite(array).all():
-                raise ContractError("item feature {!r} contains NaN or Inf".format(name))
-            if np.any(array[self.index.padding_id] != 0):
-                raise ContractError("item feature padding row must be all zero")
-            copied[name] = array
-        object.__setattr__(self, "features", MappingProxyType(copied))
-
-    def gather(self, feature: str, item_indices: Union[Sequence[int], np.ndarray]) -> np.ndarray:
-        """Gather one named feature using item indices of arbitrary shape."""
-
-        try:
-            values = self.features[feature]
-        except KeyError as error:
-            raise ContractError("unknown item feature: {!r}".format(feature)) from error
-        indices = np.asarray(item_indices, dtype=np.int64)
-        if np.any(indices < 0) or np.any(indices >= values.shape[0]):
-            raise ContractError("item feature gather index is out of range")
-        return values[indices]
-
-
-def build_feature_store(
-    index: ItemIndex,
-    features_by_name: Mapping[str, Mapping[Any, np.ndarray]],
-    dimensions: Mapping[str, int],
-) -> Tuple[ItemFeatureStore, FeatureStoreAudit]:
-    """Build one row per item and report zero-filled missing features."""
-
-    arrays: Dict[str, np.ndarray] = {}
-    missing_by_feature: Dict[str, Tuple[Any, ...]] = {}
-    for name, dimension in dimensions.items():
-        if dimension <= 0:
-            raise ContractError("feature dimensions must be positive")
-        source = features_by_name.get(name, {})
-        values = np.zeros((index.item_count + 1, dimension), dtype=np.float32)
-        missing = []
-        for item_index in range(1, index.item_count + 1):
-            original_id = index.decode(item_index)
-            if original_id not in source:
-                missing.append(original_id)
-                continue
-            feature = np.asarray(source[original_id], dtype=np.float32).reshape(-1)
-            if feature.shape != (dimension,):
-                raise ContractError(
-                    "feature {!r} for item {!r} has dimension {}, expected {}".format(
-                        name, original_id, feature.shape[0], dimension
-                    )
-                )
-            values[item_index] = feature
-        arrays[name] = values
-        missing_by_feature[name] = tuple(missing)
-    return ItemFeatureStore(index, arrays), FeatureStoreAudit(missing_by_feature)
-
-
-__all__ = [
-    "FeatureStoreAudit",
-    "ItemFeatureStore",
-    "ItemIndex",
-    "build_feature_store",
-    "build_item_index",
-]
+__all__ = ["ItemIndex", "build_item_index"]

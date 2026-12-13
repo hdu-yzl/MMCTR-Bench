@@ -5,7 +5,8 @@ from typing import Mapping
 import torch
 
 from mmctr.core import Batch, ModelOutput
-from mmctr.models.common.multimodal import _LowRankFusion, _PooledMultimodalModel
+from mmctr.models.common.components import LowRankFusion
+from mmctr.models.common.multimodal import _PooledMultimodalModel
 
 
 class LMF(_PooledMultimodalModel):
@@ -15,10 +16,10 @@ class LMF(_PooledMultimodalModel):
         super().__init__(model_config, data_config)
         rank = int(model_config.get("rank", 5))
         output_dim = int(model_config.get("fusion_dim", 16))
-        self.target_fusion = _LowRankFusion(
+        self.target_fusion = LowRankFusion(
             self.feature_names, self.projection_dim, rank, output_dim
         )
-        self.history_fusion = _LowRankFusion(
+        self.history_fusion = LowRankFusion(
             self.history_feature_names, self.projection_dim, rank, output_dim
         )
         self.dnn, self.out_put = self.make_predictor(output_dim * 2)

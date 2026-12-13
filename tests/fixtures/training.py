@@ -19,11 +19,9 @@ def isolated_project_config(tmp_path, monkeypatch):
 
     root = tmp_path / "project"
     shutil.copytree(PROJECT_ROOT / "configs", root / "configs")
-    # Synthetic input has its own identity and a deliberately short training budget.
+    # Keep the training budget small for synthetic data.
     for path in (root / "configs/models").rglob("*.yaml"):
         payload = load_yaml_mapping(path)
-        payload.pop("data_fingerprint", None)
-        payload["selection"] = {}
         payload["training"].update(max_epochs=1, early_stop_patience=1, batch_size=4)
         path.write_text(yaml.safe_dump(payload))
     monkeypatch.setattr(entrypoint, "PROJECT_ROOT", root)

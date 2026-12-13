@@ -7,8 +7,6 @@ model:
   - 256
   dropout: 0.0
   batch_norm: true
-  seq_pooling_method: mean
-  seq_modeling: false
   pamd_hidden_dim: 128
   pamd_aux_weight: 0.1
   pamd_layer_norm: true

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from PIL import Image
 
 from mmctr.config import load_dataset_catalog
@@ -14,6 +15,7 @@ from mmctr.data.datasets.antm2c import RAW_REQUIRED_FIELDS
 from mmctr.data.datasets.antm2c import preprocessing
 from mmctr.data.datasets.antm2c.canonical import verify_canonical_dataset
 from mmctr.data.registry import create_data_loader
+from mmctr.models.common.registry import create_model
 from tests.fixtures.manifests import write_manifest
 
 
@@ -86,6 +88,52 @@ def test_cli_defaults_prepare_training_arrays(raw, tmp_path, monkeypatch, capsys
     assert main([]) == 0
     manifest = verify_canonical_dataset(tmp_path / "data/processed/antm2c")
     assert json.loads(capsys.readouterr().out)["fingerprint"] == manifest.fingerprint
+
+
+def test_registered_loader_shares_target_and_history_features(raw, tmp_path):
+    output = tmp_path / "out"
+    preprocessing.prepare_antm2c(raw, output)
+    loader = create_data_loader("antm2c", {"data_dir": str(output)}, batch_size=4)
+    targets = {}
+    for split in ("train", "val", "test"):
+        batch = next(loader.iter_batches(split))
+        for row, item in enumerate(batch.item_features["id"].flatten().tolist()):
+            targets[item] = batch.item_features["image"][row]
+    assert batch.history_features["id"][0].tolist() == [0, 3, 4, 3, 5]
+    assert not batch.history_features["image"][0, 0].any()
+    for column, item in enumerate([3, 4, 3, 5], start=1):
+        assert torch.equal(batch.history_features["image"][0, column], targets[item])
+
+
+def test_context_order_and_model_backward_on_training_shards(raw, tmp_path):
+    output = tmp_path / "out"
+    preprocessing.prepare_antm2c(raw, output)
+    loader = create_data_loader("antm2c", {"data_dir": str(output)}, batch_size=2)
+    batch = next(loader.iter_batches("train"))
+    fields = ("service_text", "query_text", "bill_text", "entity_text", "time_context")
+    expected = torch.cat([batch.context_features[name] for name in fields], dim=-1)
+    assert torch.equal(expected, batch.context_features["text"])
+    model = create_model(
+        "dnn_mm_seq",
+        {"latent_dim": 4, "projection_dim": 4, "mlp_dims": [8], "dropout": 0.0},
+        {
+            "id_feature_num": 5,
+            "use_mm_features": ["id", "image"],
+            "mm_seq_dims": {"image": 512},
+            "user_features": ["id", "text"],
+            "user_features_dim": {"text": 3840},
+        },
+    )
+    logits = model(batch).logits
+    assert logits.shape == (2,)
+    logits.sum().backward()
+
+
+def test_text_encoding_batches_unique_strings_in_first_seen_order():
+    encoder = TextEncoder(None, "cpu")
+    encoded = preprocessing._text_features(["abc", "", "abc", "d"], encoder, batch_size=2)
+    assert encoder.texts == ["abc", "", "d"]
+    assert encoded[:, 0].tolist() == [3, 0, 3, 1]
 
 
 def test_raw_preparation_feeds_registered_loader_and_reuses_output(raw, tmp_path, monkeypatch):

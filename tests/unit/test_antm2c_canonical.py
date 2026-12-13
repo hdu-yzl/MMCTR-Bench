@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-import tensorflow as tf
+import pytest
 
 from mmctr.core import ContractError
 from mmctr.data.datasets.antm2c.tfrecord_layout import AntM2CTFRecordLayout
@@ -15,6 +15,8 @@ from mmctr.data.datasets.antm2c.canonical import (
 )
 from mmctr.data.registry import create_data_loader
 from tests.fixtures.manifests import write_manifest
+
+tf = pytest.importorskip("tensorflow")
 
 
 class AntM2CCanonicalTests(unittest.TestCase):

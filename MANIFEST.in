@@ -4,10 +4,9 @@ include environment.yml
 include data/README.md
 recursive-include configs *.yaml
 include configs/models/README.md
-recursive-include scripts *.sh *.py
+include scripts/*.sh
 recursive-include tests *.py *.json
-exclude scripts/run_ebnerd_id16*_once.py
-global-exclude MMCTR_Benchmark*.pdf
+global-exclude *.pdf
 global-exclude *.py[cod]
 global-exclude __pycache__
 
