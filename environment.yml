@@ -1,5 +1,5 @@
 # Portable bootstrap environment. Install project dependencies as shown in the README.
-name: mmctr
+name: bm
 channels:
   - conda-forge
 dependencies:

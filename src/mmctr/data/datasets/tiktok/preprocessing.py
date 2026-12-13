@@ -1,7 +1,6 @@
 """Build leakage-safe CTR samples from the official TikTok split files."""
 
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import Dict, List, Mapping, Sequence, Set, Tuple
@@ -11,7 +10,9 @@ import numpy as np
 from mmctr.core import ContractError
 from mmctr.data.datasets.arrays import (
     aggregate_file_digest,
-    load_manifest,
+    check_named_arrays,
+    existing_dataset,
+    publish_dataset,
     save_manifest,
     source_fingerprint,
 )
@@ -244,17 +245,15 @@ def prepare_tiktok(
         "negative_ratio": int(negative_ratio),
         "split_protocol": "official-split-causal-prefix-negative",
     }
-    if output_dir.exists():
-        manifest_path = output_dir / "manifest.json"
-        if not manifest_path.is_file():
-            raise ContractError("TikTok output exists without a manifest")
-        manifest = load_manifest(manifest_path)
+    manifest = existing_dataset(output_dir, "tiktok")
+    if manifest is not None:
         if (
             manifest.source_fingerprint != fingerprint
             or manifest.sequence_length != int(sequence_length)
             or any(manifest.metadata.get(key) != value for key, value in expected_metadata.items())
         ):
             raise ContractError("existing TikTok output was built from different inputs")
+        check_named_arrays(output_dir, manifest)
         return manifest
 
     splits = {name: _load_sequences(sources["{}.json".format(name)]) for name in SPLIT_NAMES}
@@ -301,7 +300,7 @@ def prepare_tiktok(
             },
         )
         save_manifest(manifest, stage / "manifest.json")
-        os.replace(str(stage), str(output_dir))
+        publish_dataset(stage, output_dir)
     return manifest
 
 

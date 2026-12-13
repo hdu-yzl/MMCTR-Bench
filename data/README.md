@@ -3,6 +3,12 @@
 Run from the repository root after [environment setup](../README.md#requirements).
 Inputs: `data/raw/<dataset>/`; output: `data/processed/<dataset>/`.
 
+The AntM2C, MicroLens and TikTok directories include reference manifests.
+Run preprocessing even if `manifest.json` is already present. The first run builds
+the arrays and writes a manifest for your inputs. Later runs reuse matching data.
+If a prepared directory is incomplete, keep it for inspection and build in a fresh
+directory using the [data path override](#data-paths).
+
 ## AntM2C
 
 [ATEC](https://www.atecup.cn/OfficalDataSet): prepare the following TFRecords and feature arrays; allow about 161 GiB for the output.

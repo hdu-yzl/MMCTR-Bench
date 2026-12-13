@@ -2,8 +2,9 @@
 
 import hashlib
 import json
+import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterator, Mapping, Tuple
+from typing import Any, Dict, Iterator, Mapping, Optional, Tuple
 
 import numpy as np
 import torch
@@ -56,6 +57,52 @@ def load_manifest(path: Path) -> DatasetManifest:
     if expected_fingerprint != manifest.fingerprint:
         raise ContractError("dataset manifest fingerprint does not match its contents")
     return manifest
+
+
+def existing_dataset(root: Path, name: str) -> Optional[DatasetManifest]:
+    """A fresh checkout can contain a reference manifest without any generated data."""
+    if not root.exists():
+        return None
+    contents = list(root.iterdir())
+    if not contents:
+        return None
+    path = root / "manifest.json"
+    if not path.is_file():
+        raise ContractError("dataset output exists without a manifest: {}".format(root))
+    manifest = load_manifest(path)
+    if manifest.name != name:
+        raise ContractError("expected a {} manifest in {}".format(name, root))
+    if contents == [path]:
+        return None
+    return manifest
+
+
+def check_named_arrays(root: Path, manifest: DatasetManifest) -> None:
+    """Check for missing files before reusing a MicroLens or TikTok dataset."""
+    features = (set(manifest.feature_dimensions) - {"id"}) | {"item_ids"}
+    required = [root / "item_features" / (name + ".npy") for name in features]
+    for split in ("train", "val", "test"):
+        for field in ("user_ids", "item_ids", "history_item_ids", "labels"):
+            required.append(root / "splits" / split / (field + ".npy"))
+    for path in required:
+        if not path.is_file():
+            raise ContractError("incomplete dataset, missing {}".format(path))
+
+
+def publish_dataset(stage: Path, root: Path) -> None:
+    """Promote a finished directory, keeping the reference until conversion succeeds."""
+    reference = root / "manifest.json"
+    if root.is_dir() and list(root.iterdir()) == [reference]:
+        # Linux can replace only an empty directory. Restore the reference on failure.
+        with tempfile.TemporaryDirectory(dir=str(root.parent)) as temporary:
+            backup = reference.replace(Path(temporary) / reference.name)
+            try:
+                stage.replace(root)
+            except OSError:
+                backup.replace(reference)
+                raise
+    else:
+        stage.replace(root)
 
 
 class NamedArrayDatasetLoader:

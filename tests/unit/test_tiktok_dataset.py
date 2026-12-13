@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
+from mmctr.core import ContractError
 from mmctr.data.datasets.tiktok import TikTokLoader, prepare_tiktok
 from mmctr.models.common.registry import create_model
 
@@ -49,7 +50,15 @@ class TikTokDatasetTests(unittest.TestCase):
                 negative_ratio=1,
                 seed=11,
             )
-            loader = TikTokLoader({"data_dir": str(output_dir)}, batch_size=32)
+            # A checkout includes the reference manifest but none of the generated arrays.
+            checkout = root / "checkout"
+            checkout.mkdir()
+            (checkout / "manifest.json").write_bytes((output_dir / "manifest.json").read_bytes())
+            rebuilt = prepare_tiktok(
+                raw_dir, checkout, sequence_length=3, negative_ratio=1, seed=11
+            )
+            self.assertEqual(rebuilt.fingerprint, manifest.fingerprint)
+            loader = TikTokLoader({"data_dir": str(checkout)}, batch_size=32)
             batches = {split: next(loader.iter_batches(split)) for split in sequences}
 
             self.assertEqual(
@@ -117,6 +126,10 @@ class TikTokDatasetTests(unittest.TestCase):
             loss.backward()
             self.assertTrue(torch.isfinite(output.logits).all())
             self.assertTrue(any(parameter.grad is not None for parameter in model.parameters()))
+
+            (checkout / "splits/test/labels.npy").unlink()
+            with self.assertRaisesRegex(ContractError, "labels.npy"):
+                prepare_tiktok(raw_dir, checkout, sequence_length=3, negative_ratio=1, seed=11)
 
 
 if __name__ == "__main__":

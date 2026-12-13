@@ -14,6 +14,7 @@ from mmctr.data.datasets.antm2c.canonical import (
     verify_canonical_dataset,
 )
 from mmctr.data.registry import create_data_loader
+from tests.fixtures.manifests import write_manifest
 
 
 class AntM2CCanonicalTests(unittest.TestCase):
@@ -95,6 +96,7 @@ class AntM2CCanonicalTests(unittest.TestCase):
                     )
 
             output = root / "canonical-v1"
+            reference = write_manifest(output, name="antm2c", storage_format="sharded-named-npy")
             paused = convert_tfrecords(
                 source,
                 output,
@@ -104,7 +106,11 @@ class AntM2CCanonicalTests(unittest.TestCase):
                 max_source_files=1,
             )
             self.assertFalse(paused.complete)
-            self.assertFalse(output.exists())
+            self.assertEqual(list(output.iterdir()), [output / "manifest.json"])
+            self.assertEqual(
+                json.loads((output / "manifest.json").read_text())["fingerprint"],
+                reference.fingerprint,
+            )
             self.assertTrue(output.with_name("canonical-v1.incomplete").is_dir())
 
             completed = convert_tfrecords(
@@ -115,6 +121,9 @@ class AntM2CCanonicalTests(unittest.TestCase):
                 layout=layout,
             )
             self.assertTrue(completed.complete)
+            self.assertEqual(
+                convert_tfrecords(source, output, layout=layout).processed_source_files, 0
+            )
             self.assertEqual(
                 {"train": 1, "val": 1, "test": 1},
                 dict(completed.manifest.metadata["title_store_conflicts"]),
@@ -151,6 +160,9 @@ class AntM2CCanonicalTests(unittest.TestCase):
             labels.flush()
             with self.assertRaisesRegex(ContractError, "hash"):
                 verify_canonical_dataset(output)
+            labels_path.unlink()
+            with self.assertRaisesRegex(ContractError, "labels.npy"):
+                convert_tfrecords(source, output, layout=layout)
 
         self.assertEqual([5, 5], batches["train"].user_features["id"].reshape(-1).tolist())
         self.assertEqual([10, 10], batches["train"].item_features["id"].reshape(-1).tolist())

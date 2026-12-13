@@ -7,8 +7,10 @@ import numpy as np
 import pandas as pd
 import torch
 
+from mmctr.core import ContractError
 from mmctr.data.datasets.microlens import MicroLensLoader, prepare_microlens
 from mmctr.models.common.registry import create_model
+from tests.fixtures.manifests import write_manifest
 
 
 class MicroLensDatasetTests(unittest.TestCase):
@@ -55,7 +57,14 @@ class MicroLensDatasetTests(unittest.TestCase):
             )
             interactions.to_parquet(raw_dir / "train.parquet", index=False)
 
+            write_manifest(output_dir, name="microlens")
             manifest = prepare_microlens(raw_dir, output_dir, sequence_length=2, seed=7)
+            labels = output_dir / "splits/train/labels.npy"
+            inode = labels.stat().st_ino
+            prepare_microlens(raw_dir, output_dir, sequence_length=2, seed=7)
+            self.assertEqual(labels.stat().st_ino, inode)
+            with self.assertRaisesRegex(ContractError, "different inputs"):
+                prepare_microlens(raw_dir, output_dir, sequence_length=2, seed=8)
             loader = MicroLensLoader({"data_dir": str(output_dir)}, batch_size=4)
             batches = {
                 split: list(loader.iter_batches(split)) for split in ("train", "val", "test")

@@ -1,6 +1,5 @@
 """Build a canonical MicroLens dataset from the public parquet files."""
 
-import os
 import tempfile
 from pathlib import Path
 from typing import Dict, Mapping
@@ -11,7 +10,9 @@ import pyarrow.parquet as pq
 from mmctr.core import ContractError
 from mmctr.data.datasets.arrays import (
     aggregate_file_digest,
-    load_manifest,
+    check_named_arrays,
+    existing_dataset,
+    publish_dataset,
     save_manifest,
     source_fingerprint,
 )
@@ -215,11 +216,8 @@ def prepare_microlens(
     if missing:
         raise ContractError("MicroLens raw files are missing: {}".format(missing))
     fingerprint, source_digests = source_fingerprint(sources)
-    if output_dir.exists():
-        manifest_path = output_dir / "manifest.json"
-        if not manifest_path.is_file():
-            raise ContractError("MicroLens output exists without a manifest")
-        manifest = load_manifest(manifest_path)
+    manifest = existing_dataset(output_dir, "microlens")
+    if manifest is not None:
         expected = {
             "seed": int(seed),
             "split_protocol": "deterministic-random-80-10-10",
@@ -230,6 +228,7 @@ def prepare_microlens(
             or any(manifest.metadata.get(key) != value for key, value in expected.items())
         ):
             raise ContractError("existing MicroLens output was built from different inputs")
+        check_named_arrays(output_dir, manifest)
         return manifest
 
     output_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -265,7 +264,7 @@ def prepare_microlens(
             },
         )
         save_manifest(manifest, stage / "manifest.json")
-        os.replace(str(stage), str(output_dir))
+        publish_dataset(stage, output_dir)
     return manifest
 
 

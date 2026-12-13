@@ -13,7 +13,13 @@ import numpy as np
 import torch
 
 from mmctr.core import Batch, ContractError
-from mmctr.data.datasets.arrays import load_manifest, save_manifest, sha256_file
+from mmctr.data.datasets.arrays import (
+    existing_dataset,
+    load_manifest,
+    publish_dataset,
+    save_manifest,
+    sha256_file,
+)
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
 from .array_store import USER_TEXT_CONTEXT_FIELDS
@@ -477,10 +483,11 @@ def convert_tfrecords(
     output_dir = Path(output_dir)
     records = discover_tfrecords(source_dir)
     source_fingerprint, source_identity = _source_identity(source_dir, records)
-    if output_dir.exists():
-        manifest = load_manifest(output_dir / "manifest.json")
+    manifest = existing_dataset(output_dir, "antm2c")
+    if manifest is not None:
         if manifest.source_fingerprint != source_fingerprint:
             raise ContractError("existing AntM2C canonical dataset has a different source")
+        _check_layout(output_dir, manifest, verify_contents=False)
         return CanonicalConversionStatus(True, output_dir, 0, manifest)
 
     # Write resumable shards in the incomplete sibling directory, then rename on completion.
@@ -533,8 +540,8 @@ def convert_tfrecords(
             processed += 1
 
     manifest = _finalize_manifest(stage, state)
-    state_path.unlink()
-    os.replace(str(stage), str(output_dir))
+    publish_dataset(stage, output_dir)
+    (output_dir / state_path.name).unlink()
     return CanonicalConversionStatus(True, output_dir, processed, manifest)
 
 
@@ -543,7 +550,16 @@ def verify_canonical_dataset(input_dir: Path) -> DatasetManifest:
 
     root = Path(input_dir)
     manifest = load_manifest(root / "manifest.json")
-    layout = json.loads((root / "layout.json").read_text(encoding="utf-8"))
+    _check_layout(root, manifest, verify_contents=True)
+    return manifest
+
+
+def _check_layout(root: Path, manifest: DatasetManifest, *, verify_contents: bool) -> None:
+    """Check shard sizes on reuse, reserving full array reads for explicit verification."""
+    layout_path = root / "layout.json"
+    if not layout_path.is_file():
+        raise ContractError("incomplete dataset, missing {}".format(layout_path))
+    layout = json.loads(layout_path.read_text(encoding="utf-8"))
     if (
         manifest.name != "antm2c"
         or manifest.storage_format != CANONICAL_STORAGE_FORMAT
@@ -563,7 +579,7 @@ def verify_canonical_dataset(input_dir: Path) -> DatasetManifest:
             not isinstance(expected, str)
             or details.get("sha256") != expected
             or not path.is_file()
-            or sha256_file(path) != expected
+            or (verify_contents and sha256_file(path) != expected)
         ):
             raise ContractError("canonical AntM2C item feature hash mismatch: {}".format(path))
     if _aggregate_digest(layout["splits"]) != manifest.metadata["output_shard_sha256"]:
@@ -580,6 +596,8 @@ def verify_canonical_dataset(input_dir: Path) -> DatasetManifest:
                     raise ContractError(
                         "canonical AntM2C shard file size mismatch: {}".format(path)
                     )
+                if not verify_contents:
+                    continue
                 if sha256_file(path) != details["sha256"]:
                     raise ContractError("canonical AntM2C shard hash mismatch: {}".format(path))
                 values = np.load(path, mmap_mode="r", allow_pickle=False)
@@ -588,7 +606,6 @@ def verify_canonical_dataset(input_dir: Path) -> DatasetManifest:
             samples += int(shard["samples"])
         if samples != manifest.splits[split].samples:
             raise ContractError("canonical AntM2C split sample count does not match manifest")
-    return manifest
 
 
 class AntM2CCanonicalLoader:

@@ -6,6 +6,30 @@ import pytest
 
 from mmctr.core import ContractError
 from mmctr.data import DatasetManifest, ensure_canonical_loader
+from tests.fixtures.manifests import write_manifest
+
+
+def test_failed_publication_restores_reference_manifest(tmp_path):
+    from mmctr.data.datasets.arrays import publish_dataset
+
+    output = tmp_path / "processed"
+    write_manifest(output)
+    original = (output / "manifest.json").read_bytes()
+    with pytest.raises(FileNotFoundError):
+        publish_dataset(tmp_path / "missing-stage", output)
+    assert (output / "manifest.json").read_bytes() == original
+
+
+def test_preparation_rejects_unrecognized_files(tmp_path):
+    from mmctr.data.datasets.arrays import existing_dataset
+
+    assert existing_dataset(tmp_path, "tiktok") is None
+    (tmp_path / "unrelated").touch()
+    with pytest.raises(ContractError, match="without a manifest"):
+        existing_dataset(tmp_path, "tiktok")
+    write_manifest(tmp_path, name="microlens")
+    with pytest.raises(ContractError, match="expected a tiktok"):
+        existing_dataset(tmp_path, "tiktok")
 
 
 def test_native_loader_retains_audited_manifest_and_rejects_wrong_identity():
