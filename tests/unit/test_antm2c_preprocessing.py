@@ -229,6 +229,39 @@ def test_rejects_unrelated_image_archive(raw, tmp_path):
         preprocessing.prepare_antm2c(raw, tmp_path / "out")
 
 
+@pytest.mark.parametrize("include_valid", [True, False])
+def test_unreadable_images_keep_zero_rows_without_warnings(
+    raw, tmp_path, caplog, recwarn, include_valid
+):
+    buf = io.BytesIO()
+    Image.new("RGB", (128, 128), (23, 0, 0)).save(buf, "PNG")
+    png = buf.getvalue()
+    members = [("a", png[: len(png) // 2]), ("b", b"invalid")]
+    if include_valid:
+        members.insert(1, ("c", png))
+    with tarfile.open(raw / "AntM2C_image.tar.gz", "w:gz") as archive:
+        for item, payload in members:
+            member = tarfile.TarInfo(f"AntM2C_image/{item}.png")
+            member.size = len(payload)
+            archive.addfile(member, io.BytesIO(payload))
+
+    output = tmp_path / "out"
+    manifest = preprocessing.prepare_antm2c(raw, output, batch_size=2)
+    assert not caplog.records
+    assert not recwarn
+    assert manifest.metadata["missing_images"] == (2 if include_valid else 3)
+    assert sum(split.samples for split in manifest.splits.values()) == 6
+    images = np.load(output / "items/features/image.npy")
+    assert not images[:3].any()
+    assert np.all(images[3] == (23 if include_valid else 0))
+
+
+def test_corrupt_archive_still_fails(raw, tmp_path):
+    (raw / "AntM2C_image.tar.gz").write_bytes(b"not a gzip archive")
+    with pytest.raises(tarfile.ReadError):
+        preprocessing.prepare_antm2c(raw, tmp_path / "out")
+
+
 def test_keeps_last_five_clicks_across_parts(raw, tmp_path):
     with (raw / "data/antm2c_10m_part2").open("a", newline="") as stream:
         for i in range(3):

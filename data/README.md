@@ -14,7 +14,8 @@ to see dataset-specific options.
 interaction context, item titles and images. For this release, we standardized
 click history construction and text and image feature extraction.
 
-Keep the image archive compressed. Place the three CSV files and the
+Keep the image archive compressed. Missing or unreadable images receive zero vectors.
+Place the three CSV files and the
 [BERT](https://huggingface.co/google-bert/bert-base-multilingual-uncased)
 and [Chinese-CLIP](https://huggingface.co/OFA-Sys/chinese-clip-vit-base-patch16)
 checkpoints in the directories shown below. Add `--device cuda:0` to run the

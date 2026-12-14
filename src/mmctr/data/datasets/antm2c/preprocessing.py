@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import tarfile
+import warnings
 from array import array
 from contextlib import ExitStack
 from itertools import islice
@@ -148,6 +149,7 @@ def _image_features(archive: Path, ids: List[str], encoder: BatchEncoder, batch_
     from PIL import Image
 
     remaining = {original: i for i, original in enumerate(ids, 1)}
+    matched = False
     features = np.zeros((len(ids) + 1, IMAGE_DIM), dtype=np.float32)
     rows: List[int] = []
     images: List[Any] = []
@@ -162,17 +164,27 @@ def _image_features(archive: Path, ids: List[str], encoder: BatchEncoder, batch_
             path = Path(member.name)
             if not member.isfile() or path.suffix.lower() != ".png" or path.stem not in remaining:
                 continue
+            matched = True
             source = stream.extractfile(member)
             if source is None:
                 raise ContractError("unreadable image in AntM2C archive")
-            with source, Image.open(io.BytesIO(source.read())) as image:
-                images.append(image.convert("RGB"))
+            with source:
+                payload = source.read()
+            try:
+                with warnings.catch_warnings():
+                    warnings.filterwarnings("ignore", category=UserWarning, module=r"PIL\.")
+                    with Image.open(io.BytesIO(payload)) as image:
+                        rgb = image.convert("RGB")
+            except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+                # Keep the zero row unless a later entry for this item decodes successfully.
+                continue
+            images.append(rgb)
             rows.append(remaining.pop(path.stem))
             if len(rows) == batch_size:
                 flush()
     if images:
         flush()
-    if len(remaining) == len(ids):
+    if not matched:
         raise ContractError("no PNG in the AntM2C archive matches a raw item ID")
     return features, len(remaining)
 
