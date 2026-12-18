@@ -1,4 +1,4 @@
-"""Adapted MMMLP/M3SRec fusion interventions with production sequence components."""
+"""Sequence fusion for MMMLP and M3SRec."""
 
 from typing import Mapping
 
@@ -102,23 +102,16 @@ class AdaptedMixerFusion(_SequenceMultimodalModel):
 
 
 class AdaptedM3Fusion(M3SRec):
-    """Keep M3SRec shared attention and experts; substitute its two fusion sites."""
+    """Apply sequence fusion after M3SRec attention and expert refinement."""
 
     def __init__(self, method: str, config: Mapping, data: Mapping) -> None:
         super().__init__(config, data)
         self.structure_policy = "adapted_m3srec_shared_attention_and_experts"
-        self.sequential = method in SEQUENCE_FUSIONS
+        del self.target_fusion
         self.history_fusion = build_diagnostic_fusion(
             method, self.projection_dim, self.modal_names, config
         )
         self.history_projection = projection(self.history_fusion.output_dim, self.projection_dim)
-        if self.sequential:
-            delattr(self, "target_fusion")
-        else:
-            self.target_fusion = build_diagnostic_fusion(
-                method, self.projection_dim, self.modal_names, config
-            )
-            self.target_projection = projection(self.target_fusion.output_dim, self.projection_dim)
 
     def _refined_history(self, history, mask):
         sequences = self._add_embeddings([history[n] for n in self.modal_names])
@@ -138,18 +131,9 @@ class AdaptedM3Fusion(M3SRec):
         target_all = self.project_target(batch)
         target = {n: target_all[n] for n in self.modal_names}
         history = self._refined_history(self.project_history(batch), batch.history_mask)
-        if self.sequential:
-            fused = self.history_fusion(target, history, batch.history_mask)
-            interest = self.history_projection(fused.fused)
-            target_vector = target["id"]
-            losses = dict(fused.auxiliary_losses)
-        else:
-            pooled = {n: last_valid_token(v, batch.history_mask) for n, v in history.items()}
-            fused = self.history_fusion(pooled)
-            interest = self.history_projection(fused.fused)
-            losses = prefixed_losses(fused, "history_")
-            fused = self.target_fusion(target)
-            target_vector = self.target_projection(fused.fused)
-            losses.update(prefixed_losses(fused, "target_"))
+        fused = self.history_fusion(target, history, batch.history_mask)
+        interest = self.history_projection(fused.fused)
+        target_vector = target["id"]
+        losses = dict(fused.auxiliary_losses)
         values = [interest, target_vector, self.project_user(batch)]
         return ModelOutput(self.output(self.dnn(torch.cat(values, -1))), auxiliary_losses=losses)

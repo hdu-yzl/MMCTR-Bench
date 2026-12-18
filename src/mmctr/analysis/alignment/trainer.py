@@ -1,4 +1,4 @@
-"""Explicit alignment composition without replacing native model training phases."""
+"""Add alignment objectives to the model training loop."""
 
 from dataclasses import replace
 from typing import Callable, Mapping

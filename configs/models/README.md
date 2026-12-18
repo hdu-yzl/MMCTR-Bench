@@ -7,12 +7,14 @@ Edit the YAML file to change the defaults or use command-line options for a sing
 |---|---|
 | `model` | Model parameters, including dropout and layer sizes. |
 | `training` | `lr`, `l2`, `batch_size`, `optim`, `max_epochs`, `early_stop_patience`. |
-| `pretraining` | PSRQ quantizer training settings. |
+| `pretraining` | PSRQ fitting uses lr, l2, batch_size, optim and max_epochs. |
 
 ```bash
 python -m mmctr.cli validate-config --config configs/models/tiktok/dmf.yaml
 bash scripts/train_model.sh --dataset tiktok --model dmf --gpu 0
 ```
+
+NAML uses attention and a dot product, so it has no MLP, dropout or batch normalization settings. SimCEN uses `hidden_unit` for its expert widths. Set GMMF weight decay with `training.l2`.
 
 ## Models
 
@@ -30,6 +32,8 @@ Artifacts go to `outputs/quantization/artifacts/`; `rq.yaml` and PSRQ's `pretrai
 ```bash
 python -m mmctr.quantization.ensure --dataset-name tiktok --cuda 0
 ```
+
+RQ fits KMeans on each feature table and derives its width from the input. Its only loader setting is training.batch_size. PSRQ uses the fixed epoch count under `pretraining`. Its CTR early stopping settings apply only to downstream training. Quantizers are reused by dataset name and compatible structure. Regenerate them when changing features or preprocessing.
 
 ## Options
 

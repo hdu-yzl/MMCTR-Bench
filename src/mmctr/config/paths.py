@@ -119,6 +119,4 @@ def load_dataset_catalog(
             extra_id_fields=fields.get("extra_fields", 0),
             id_field_widths=[item["width"] for item in fields.get("fields", [])],
         )
-    for unused in ("multimodel_num", "use_seq", "use_mm_rq"):
-        data.pop(unused, None)
     return catalog

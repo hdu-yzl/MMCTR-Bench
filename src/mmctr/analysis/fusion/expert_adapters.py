@@ -5,7 +5,7 @@ import torch
 from mmctr.core import ModelOutput
 from mmctr.models.mm_models.marn import MARN
 from mmctr.models.mm_models.diff_msin import Diff_MSIN, _hinge_cosine, _mean_pairwise_cosine
-from .operators import SEQUENCE_FUSIONS, build_diagnostic_fusion
+from .operators import build_diagnostic_fusion
 from .sequence_adapters import projection, prefixed_losses
 
 
@@ -15,52 +15,32 @@ class AdaptedMARNFusion(MARN):
         del self.private_fusion
         self.structure_policy = "adapted_marn_specific_invariant"
         self.method = method
-        self.sequential = method in SEQUENCE_FUSIONS
         self.study_fusion = build_diagnostic_fusion(
             method, self.projection_dim, self.feature_names, config
         )
         self.fusion_projection = projection(self.study_fusion.output_dim, self.projection_dim)
-        if self.sequential:
-            del self.attention
+        del self.attention
+        self.independent_dropout = method == "dta" and float(config.get("dta_dropout", 0.0)) > 0
 
     def forward_batch(self, batch):
         target_s, target_c = self.split(self.project_target(batch))
-        history_s, history_c = self.split(self.project_history(batch))
+        history_s = self.split.encode_specific(self.project_history(batch))
         history_s = self._apply_mask(history_s, batch.history_mask)
-        history_c = self._apply_mask(history_c, batch.history_mask)
         domain, adversarial, invariant = self.adversarial(target_c)
         losses = {
             "marn_domain_classifier": domain,
             "marn_adversarial_invariance": adversarial * self.auxiliary_weight,
             "marn_specific_classifier": self.specific_classifier(target_s) * self.auxiliary_weight,
         }
-        if self.sequential:
-            fused = self.study_fusion(target_s, history_s, batch.history_mask)
-            interest = self.fusion_projection(fused.fused)
-            if self.method == "dta":
-                target_vector = invariant + interest
-                # Separate DTA calls sample dropout independently for each branch.
-                interest = self.fusion_projection(
-                    self.study_fusion(target_s, history_s, batch.history_mask).fused
-                )
-            else:
-                target_vector = invariant + target_s["id"]
-            losses.update(fused.auxiliary_losses)
-        else:
-            fused = self.study_fusion(target_s)
-            target_vector = invariant + self.fusion_projection(fused.fused)
-            losses.update(fused.auxiliary_losses)
-            sequence = torch.stack(
-                [
-                    self.fusion_projection(
-                        self.study_fusion({n: history_s[n][:, i] for n in self.feature_names}).fused
-                    )
-                    for i in range(batch.sequence_length)
-                ],
-                1,
+        fused = self.study_fusion(target_s, history_s, batch.history_mask)
+        interest = self.fusion_projection(fused.fused)
+        target_vector = invariant + (interest if self.method == "dta" else target_s["id"])
+        if self.training and self.independent_dropout:
+            # The two branches need independent dropout masks.
+            interest = self.fusion_projection(
+                self.study_fusion(target_s, history_s, batch.history_mask).fused
             )
-            sequence = sequence + self._history_invariant(history_c, batch)
-            interest = self.attention(sequence, batch.history_mask, target_vector)
+        losses.update(fused.auxiliary_losses)
         values = [self.project_user(batch), interest, target_vector]
         return ModelOutput(self.output(self.dnn(torch.cat(values, -1))), auxiliary_losses=losses)
 
@@ -69,12 +49,7 @@ class AdaptedDiffFusion(Diff_MSIN):
     def __init__(self, method, config, data):
         super().__init__(config, data)
         del self.src_fusion
-        if method == "mtfn":
-            from .numerical_stability import widen_batch_norm
-
-            widen_batch_norm(self.dnn)
         self.structure_policy = "adapted_diff_msin_experts_and_two_level_gates"
-        self.sequential = method in SEQUENCE_FUSIONS
         self.study_fusion = build_diagnostic_fusion(
             method, self.projection_dim, self.feature_names, config
         )
@@ -96,15 +71,11 @@ class AdaptedDiffFusion(Diff_MSIN):
             target_mixed[name] = gate * ts[name] + (1 - gate) * tmean
             gate = self.modal_gates[name](ss[name])
             sequence_mixed[name] = gate * ss[name] + (1 - gate) * smean
-        if self.sequential:
-            # Adapted study applies sequence fusion to the already pooled one-step sequence.
-            pseudo = {n: v.unsqueeze(1) for n, v in sequence_mixed.items()}
-            mask = batch.history_mask.any(1, keepdim=True)
-            target_out = self.study_fusion(target_mixed, pseudo, mask)
-            history_out = self.study_fusion(sequence_mixed, pseudo, mask)
-        else:
-            target_out = self.study_fusion(target_mixed)
-            history_out = self.study_fusion(sequence_mixed)
+        # Adapted study applies sequence fusion to the already pooled one-step sequence.
+        pseudo = {n: v.unsqueeze(1) for n, v in sequence_mixed.items()}
+        mask = batch.history_mask.any(1, keepdim=True)
+        target_out = self.study_fusion(target_mixed, pseudo, mask)
+        history_out = self.study_fusion(sequence_mixed, pseudo, mask)
         target_synthesis = self.fusion_projection(target_out.fused)
         history_synthesis = self.fusion_projection(history_out.fused)
         synthesis = _hinge_cosine(target_synthesis, history_synthesis, batch.labels)

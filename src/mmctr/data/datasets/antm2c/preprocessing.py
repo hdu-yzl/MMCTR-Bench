@@ -32,15 +32,15 @@ from .encoders import (
     fingerprint_checkpoint,
 )
 from .history import ClickHistory
-from .raw import TRAIN_CUTOFF, VALIDATION_CUTOFF, iter_raw_events
-from .schema import ANTM2C_FIELDS
+from .raw import iter_raw_events
+from .schema import TRAIN_CUTOFF, VALIDATION_CUTOFF, field_spec
 
 logger = logging.getLogger(__name__)
 SPLITS = ("train", "val", "test")
 INDEX_FILES = ("items.json", "history.npy", *(split + ".jsonl" for split in SPLITS))
 HISTORY_LENGTH = 5
-TEXT_DIM = ANTM2C_FIELDS["item_title"].encoded_dim
-IMAGE_DIM = ANTM2C_FIELDS["image"].encoded_dim
+TEXT_DIM = field_spec("item_title").encoded_dim
+IMAGE_DIM = field_spec("image").encoded_dim
 
 
 def _histories(keys: array) -> np.ndarray:

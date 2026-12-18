@@ -181,7 +181,7 @@ class CanonicalGMMFTests(unittest.TestCase):
                 "discriminator": model.discriminator_learning_rate,
                 "generator": model.generator_learning_rate,
             },
-            model.weight_decay,
+            weight_decay=1e-7,
         )
         discriminator_before = {
             name: parameter.detach().clone()

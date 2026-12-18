@@ -1,4 +1,4 @@
-"""Composition-layer loading and compatibility checks for quantized CTR models."""
+"""Load codebooks and check their compatibility with CTR models."""
 
 from pathlib import Path
 from typing import Dict, Mapping
@@ -23,7 +23,7 @@ def _non_id_modalities(data_config: Mapping):
 
 
 def _load_qarm_dependencies(model_config: Mapping, data_config: Mapping, artifact_root: Path):
-    """Load each modality's RQ artifact and check its dimensions and dataset fingerprint."""
+    """Check each RQ codebook shape and any stored dataset and modality labels."""
 
     config = _effective_config(model_config, data_config)
     dataset = str(data_config.get("name", "")).lower()

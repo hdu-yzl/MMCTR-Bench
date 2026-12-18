@@ -54,7 +54,6 @@ class CheckpointManager:
                 state = model.state_dict()
                 cpu_state = deepcopy(state)
                 for key, value in state.items():
-                    # Detach and clone each saved tensor onto CPU.
                     cpu_state[key] = value.detach().cpu().clone()
                 self._best_payload = {
                     "epoch": int(epoch),

@@ -31,8 +31,10 @@ class MB(_PooledMultimodalModel):
     when both configured modalities and both label classes are available.
     """
 
-    def __init__(self, model_config: Mapping, data_config: Mapping) -> None:
-        super().__init__(model_config, data_config)
+    def __init__(
+        self, model_config: Mapping, data_config: Mapping, *, project_ids: bool = False
+    ) -> None:
+        super().__init__(model_config, data_config, project_ids=project_ids)
         preferred = ("image", "text", "audio")
         self.modal_names = tuple(name for name in preferred if name in self.feature_names)
         self.history_modal_names = tuple(
@@ -95,6 +97,15 @@ class MB(_PooledMultimodalModel):
             raise ContractError("MB fusion hidden dimension must be positive")
         self.fusion = _ModalityAttentionFusion(self.projection_dim, fusion_hidden_dim, self.dropout)
         self.dnn, self.output = self.make_predictor(self.projection_dim * 6)
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        # Older MB checkpoints include unused ID projections.
+        for name in ("target_projectors", "history_projectors"):
+            layers = getattr(self, name)
+            if "id" not in layers:
+                for key in ("weight", "bias"):
+                    state_dict.pop(f"{prefix}{name}.id.{key}", None)
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
     def _raw_ids(
         self, batch: Batch

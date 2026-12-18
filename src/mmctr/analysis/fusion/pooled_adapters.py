@@ -8,44 +8,27 @@ from mmctr.core import ModelOutput
 from mmctr.models.mm_models.mb import MB
 from mmctr.models.mm_models.pamd import PAMD
 from .operators import SEQUENCE_FUSIONS, build_diagnostic_fusion
-from .sequence_adapters import prefixed_losses, projection
+from .sequence_adapters import projection
 
 
 class AdaptedMBFusion(MB):
     def __init__(self, method, config, data):
-        super().__init__(config, data)
+        super().__init__(config, data, project_ids=True)
         del self.fusion
         self.structure_policy = "adapted_mb_scores_and_balance"
-        self.sequential = method in SEQUENCE_FUSIONS
-        names = self.feature_names if self.sequential else self.history_modal_names
-        self.history_fusion = build_diagnostic_fusion(method, self.projection_dim, names, config)
+        self.history_fusion = build_diagnostic_fusion(
+            method, self.projection_dim, self.feature_names, config
+        )
         self.history_projection = projection(self.history_fusion.output_dim, self.projection_dim)
-        if not self.sequential:
-            self.target_fusion = build_diagnostic_fusion(
-                method, self.projection_dim, self.modal_names, config
-            )
-            self.target_projection = projection(self.target_fusion.output_dim, self.projection_dim)
 
     def forward_batch(self, batch):
         target, history = self.project_target(batch), self.project_history(batch)
         raw_user, user_id, item_id, pair_id = self._raw_ids(batch)
         modal_values = {n: self.item_modal_encoders[n](target[n]) for n in self.modal_names}
-        if self.sequential:
-            fused = self.history_fusion(target, history, batch.history_mask)
-            history_vector = self.history_projection(fused.fused)
-            target_vector = torch.stack(list(modal_values.values()), 1).mean(1)
-            losses = dict(fused.auxiliary_losses)
-        else:
-            fused = self.target_fusion(modal_values)
-            target_vector = self.target_projection(fused.fused)
-            losses = prefixed_losses(fused, "target_")
-            values = {
-                n: self.item_modal_encoders[n](self.masked_pool(history[n], batch.history_mask))
-                for n in self.history_modal_names
-            }
-            fused = self.history_fusion(values)
-            history_vector = self.history_projection(fused.fused)
-            losses.update(prefixed_losses(fused, "history_"))
+        fused = self.history_fusion(target, history, batch.history_mask)
+        history_vector = self.history_projection(fused.fused)
+        target_vector = torch.stack(list(modal_values.values()), 1).mean(1)
+        losses = dict(fused.auxiliary_losses)
         id_score = (F.normalize(user_id, dim=-1) * F.normalize(item_id, dim=-1)).sum(
             -1, keepdim=True
         )

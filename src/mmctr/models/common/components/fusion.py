@@ -1,4 +1,4 @@
-"""Named multimodal fusion components with explicit output contracts."""
+"""Multimodal fusion layers."""
 
 from dataclasses import dataclass, field
 from types import MappingProxyType

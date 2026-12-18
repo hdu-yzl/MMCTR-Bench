@@ -247,6 +247,15 @@ class CanonicalQuantizedModelTests(unittest.TestCase):
                 contaminated_history = model(contaminated).representations["history_quantized"]
                 self.assertTrue(torch.equal(clean_history, contaminated_history))
 
+    def test_psrq_projects_content_only_for_history(self):
+        model = self._model("psrq")
+        ranks = []
+        model.projectors["image"].register_forward_hook(
+            lambda module, args, output: ranks.append(output.ndim)
+        )
+        model(make_batch())
+        self.assertEqual(ranks, [3])
+
     def test_psrq_keeps_frozen_psrq_in_evaluation_mode(self):
         model = self._model("psrq")
         model.train()

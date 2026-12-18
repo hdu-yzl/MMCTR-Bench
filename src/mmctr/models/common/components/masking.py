@@ -1,4 +1,4 @@
-"""Strict mask utilities shared by canonical model components."""
+"""Masks for padded histories and missing features."""
 
 from typing import Optional
 

@@ -26,7 +26,7 @@ def train(
     modalities = available if modalities is None else tuple(modalities)
     if not modalities or set(modalities) - set(available):
         raise ConfigValidationError(["RQ modalities must be nonempty dataset modalities"])
-    loader = get_data_loader(dataset, data_config, training.batch_size)
+    loader = get_data_loader(dataset, data_config, training["batch_size"])
     feature_table = loader.get_multi_modal()
     for modality in modalities:
         values = np.asarray(feature_table[modality], dtype=np.float32)
@@ -34,7 +34,7 @@ def train(
         modality_config = dict(config)
         modality_config["dimension"] = int(values.shape[1])
         quantizer = ResidualQuantizer(modality_config).fit(values / denominator)
-        destination = rq_artifact_path(training.quantization_artifact_dir, dataset, modality)
+        destination = rq_artifact_path(training["quantization_artifact_dir"], dataset, modality)
         quantizer.save(
             destination,
             metadata={

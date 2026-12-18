@@ -37,7 +37,9 @@ def _build_fusion(
 
 
 class _PooledMultimodalModel(BaseSeqModel):
-    def __init__(self, model_config: Mapping, data_config: Mapping) -> None:
+    def __init__(
+        self, model_config: Mapping, data_config: Mapping, *, project_ids: bool = True
+    ) -> None:
         super().__init__(HistoryCapability.POOLED_HISTORY)
         self.extra_id_fields = int(data_config.get("extra_id_fields", 0))
         self.id_field_widths = tuple(data_config.get("id_field_widths", ()))
@@ -60,9 +62,15 @@ class _PooledMultimodalModel(BaseSeqModel):
         history_dimensions = dict(data_config.get("mm_seq_dims", target_dimensions))
         target_dimensions["id"] = self.latent_dim * (2 + self.extra_id_fields)
         history_dimensions["id"] = self.latent_dim
-        self.target_projectors = self._make_projectors(self.feature_names, target_dimensions)
+        target_names = tuple(n for n in self.feature_names if project_ids or n != "id")
+        history_names = tuple(n for n in self.history_feature_names if project_ids or n != "id")
+        self.target_projectors = (
+            self._make_projectors(target_names, target_dimensions)
+            if target_names
+            else torch.nn.ModuleDict()
+        )
         self.history_projectors = self._make_projectors(
-            self.history_feature_names, history_dimensions
+            history_names or ("id",), history_dimensions
         )
         self.embedding = FeatureEmbedding(int(data_config["id_feature_num"]) + 1, self.latent_dim)
         context_names = tuple(name for name in data_config.get("user_features", ()) if name != "id")
@@ -95,17 +103,21 @@ class _PooledMultimodalModel(BaseSeqModel):
     def project_target(self, batch: Batch) -> Dict[str, torch.Tensor]:
         """Project user/item ID fields and named target modalities to [B, D]."""
 
-        try:
-            target_embedding = torch.cat(
-                [
-                    self.embed_user_fields(batch),
-                    self.embedding(batch.item_features["id"]).flatten(start_dim=1),
-                ],
-                dim=1,
-            )
-        except KeyError as error:
-            raise ContractError("pooled multimodal models require user/item IDs") from error
-        encoded = {"id": target_embedding}
+        if not self.target_projectors:
+            return {}
+        encoded = {}
+        if "id" in self.target_projectors:
+            try:
+                target_embedding = torch.cat(
+                    [
+                        self.embed_user_fields(batch),
+                        self.embedding(batch.item_features["id"]).flatten(start_dim=1),
+                    ],
+                    dim=1,
+                )
+            except KeyError as error:
+                raise ContractError("pooled multimodal models require user/item IDs") from error
+            encoded["id"] = target_embedding
         presence = {}
         for name in self.feature_names:
             if name == "id":
@@ -120,7 +132,7 @@ class _PooledMultimodalModel(BaseSeqModel):
 
         encoded: Dict[str, torch.Tensor] = {}
         presence: Dict[str, torch.Tensor] = {}
-        for name in self.history_feature_names:
+        for name in self.history_projectors.feature_names:
             try:
                 values = batch.history_features[name]
             except KeyError as error:

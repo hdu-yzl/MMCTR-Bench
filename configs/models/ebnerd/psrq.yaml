@@ -28,4 +28,3 @@ pretraining:
   batch_size: 512
   optim: adam
   max_epochs: 20
-  early_stop_patience: 5

@@ -14,7 +14,6 @@ model:
   N: 2
   lr_disc: 1e-5
   lr_gen: 1e-5
-  l2: 1e-7
 training:
   lr: 0.001
   l2: 1.0e-07

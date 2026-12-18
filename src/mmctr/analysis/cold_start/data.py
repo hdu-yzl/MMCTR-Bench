@@ -92,7 +92,7 @@ class ColdSubsetLoader:
 
 
 def reserve_oov_embeddings(model):
-    """Append separate neutral user/item OOV rows only AFTER freezing best weights."""
+    """Append neutral OOV rows after freezing the best checkpoint."""
     if hasattr(model, "_paper_oov_ids"):
         return model._paper_oov_ids
     embedding = model.embedding

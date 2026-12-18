@@ -11,6 +11,7 @@ from mmctr.core import ContractError
 
 from .history import Interaction, InteractionHistory, assert_no_future_leakage, build_histories
 from .item_store import ItemIndex, build_item_index
+from .schema import split_for_timestamp
 
 
 RAW_REQUIRED_FIELDS = (
@@ -25,8 +26,6 @@ RAW_REQUIRED_FIELDS = (
     "item_title",
     "scene",
 )
-TRAIN_CUTOFF = datetime(2023, 8, 3)
-VALIDATION_CUTOFF = datetime(2023, 8, 5)
 
 
 @dataclass(frozen=True)
@@ -50,16 +49,6 @@ class RawReplay:
     events: Tuple[Interaction, ...]
     histories: Tuple[InteractionHistory, ...]
     item_index: ItemIndex
-
-
-def split_for_timestamp(timestamp: datetime) -> str:
-    """Split events at the fixed midnight cutoffs without coercing invalid dates."""
-
-    if timestamp <= TRAIN_CUTOFF:
-        return "train"
-    if timestamp <= VALIDATION_CUTOFF:
-        return "val"
-    return "test"
 
 
 def iter_raw_events(

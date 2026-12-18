@@ -134,7 +134,7 @@ def test_fusion_native_boundaries_and_explicit_adaptations(model_name, method):
         "projection_dim": 8,
         "mlp_dims": [16, 8],
         "dropout": 0.0,
-        "batch_norm": False,
+        "batch_norm": model_name == "diff_msin" and method == "mtfn",
         "hidden_unit": [24],
         "num_heads": 2,
         "query_num": 2,
@@ -193,6 +193,10 @@ def test_fusion_native_boundaries_and_explicit_adaptations(model_name, method):
     if model_name in NATIVE_SITES and method in LOCAL_FUSIONS:
         assert detail["structure_policy"] == "native_module_replacement"
         assert trainer.model.backbone is model
+        if (model_name, method) == ("diff_msin", "mtfn"):
+            from mmctr.analysis.fusion.numerical_stability import WideBatchNorm1d
+
+            assert any(isinstance(layer, WideBatchNorm1d) for layer in model.dnn.modules())
         after = dict(model.named_parameters())
         for key, parameter in before.items():
             if not any(key.startswith(site + ".") for site in NATIVE_SITES[model_name]):

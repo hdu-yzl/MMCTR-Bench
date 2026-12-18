@@ -10,7 +10,7 @@ from .operators import (
     LOCAL_FUSIONS,
     SEQUENCE_FUSIONS,
     build_diagnostic_fusion,
-    validate_fusion_setting,
+    PAPER_FUSIONS,
 )
 
 # Fusion module attributes replaced for each supported model.
@@ -114,11 +114,45 @@ class FusionModel(torch.nn.Module):
         return replace(output, auxiliary_losses=losses)
 
 
+def replace_local_fusion(model, name, method, operator_config):
+    """Replace local fusion sites while preserving the backbone's trained parameters."""
+    sites = NATIVE_SITES[name]
+    for site in sites:
+        old = getattr(model, site)
+        names = (
+            model.history_feature_names
+            if site == "history_fusion" and hasattr(model, "history_feature_names")
+            else model.feature_names
+        )
+        interface = "mapping"
+        width = getattr(old, "output_dim", model.projection_dim)
+        dimension = model.projection_dim
+        if site == "prediction_fusion":
+            names, dimension = old.features, old.input_dim
+        elif name in ("em3", "m3srec"):
+            interface = "tokens"
+            names = getattr(model, "modal_names", names)
+        elif name == "mb":
+            interface, names = "tuple", model.modal_names
+        elif name == "diff_msin":
+            interface = "tensor_mapping"
+            dimension = model.projection_dim
+            width = dimension
+        layer = FusionReplacement(method, names, dimension, width, operator_config, interface)
+        setattr(model, site, layer)
+    if name == "diff_msin" and method == "mtfn":
+        from .numerical_stability import widen_batch_norm
+
+        widen_batch_norm(model.dnn)
+    return FusionModel(model, sites)
+
+
 def attach(trainer, setting):
     """Attach the selected fusion replacement or model-specific adapter to the trainer."""
 
     model, name, method = trainer.model, trainer.model_name, setting["method"]
-    validate_fusion_setting(name, method)
+    if method not in PAPER_FUSIONS:
+        raise ContractError("unknown fusion method: {}".format(method))
     if not hasattr(model, "feature_names") or len(model.feature_names) < 2:
         raise ContractError("fusion analysis requires a multimodal model")
     if name == "gmmf":
@@ -145,31 +179,8 @@ def attach(trainer, setting):
             "native_training_phases_preserved": True,
         }
     elif method in LOCAL_FUSIONS and name in NATIVE_SITES:
-        sites = NATIVE_SITES[name]
-        for site in sites:
-            old = getattr(model, site)
-            names = (
-                model.history_feature_names
-                if site == "history_fusion" and hasattr(model, "history_feature_names")
-                else model.feature_names
-            )
-            interface = "mapping"
-            width = getattr(old, "output_dim", model.projection_dim)
-            dimension = model.projection_dim
-            if site == "prediction_fusion":
-                names, dimension = old.features, old.input_dim
-            elif name in ("em3", "m3srec"):
-                interface = "tokens"
-                names = getattr(model, "modal_names", names)
-            elif name == "mb":
-                interface, names = "tuple", model.modal_names
-            elif name == "diff_msin":
-                interface = "tensor_mapping"
-                dimension = model.projection_dim
-                width = dimension
-            layer = FusionReplacement(method, names, dimension, width, operator_config, interface)
-            setattr(model, site, layer)
-        result = FusionModel(model, sites)
+        result = replace_local_fusion(model, name, method, operator_config)
+        sites = result.sites
         detail = {
             "structure_policy": "native_module_replacement",
             "sites": list(sites),
@@ -179,12 +190,11 @@ def attach(trainer, setting):
         if name in ("naml", "mb"):
             detail["attention_diagnostics"] = "unavailable for substituted NAML/MB fusion"
         if name in ("gmmf", "simcen"):
-            detail["fusion_inputs"] = list(names)
+            detail["fusion_inputs"] = list(model.prediction_fusion.names)
             detail["native_training_phases_preserved"] = True
     else:
         from .adapters import build_fusion_study_model
 
-        # Construct the model-specific fusion adapter and its optimizer.
         config = {**trainer.model_config, **operator_config}
         result = build_fusion_study_model(
             name,

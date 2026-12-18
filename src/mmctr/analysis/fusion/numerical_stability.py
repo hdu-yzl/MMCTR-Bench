@@ -1,4 +1,4 @@
-"""Precision-only safeguards for diagnosed diagnostic-model overflows."""
+"""Compute batch normalization in float64 and restore the input dtype."""
 
 from typing import Optional
 
@@ -22,8 +22,8 @@ class WideBatchNorm1d(torch.nn.BatchNorm1d):
         )
         self.load_state_dict(source.state_dict())
         if self.running_mean is not None and self.running_var is not None:
-            self.running_mean = self.running_mean.double()
-            self.running_var = self.running_var.double()
+            self.running_mean = source.running_mean.double()
+            self.running_var = source.running_var.double()
         self.train(source.training)
 
     def forward(self, values):
@@ -50,6 +50,8 @@ class WideBatchNorm1d(torch.nn.BatchNorm1d):
 def widen_batch_norm(module):
     for name, child in list(module.named_children()):
         if isinstance(child, torch.nn.BatchNorm1d):
-            setattr(module, name, WideBatchNorm1d(child))
+            wide = WideBatchNorm1d(child)
+            wide.weight, wide.bias = child.weight, child.bias
+            setattr(module, name, wide)
         else:
             widen_batch_norm(child)

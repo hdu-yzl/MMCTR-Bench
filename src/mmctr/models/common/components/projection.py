@@ -1,4 +1,4 @@
-"""Named feature projection and explicit dimension adapters."""
+"""Feature projections and dimension adapters."""
 
 from types import MappingProxyType
 from typing import Dict, Mapping, Optional, Sequence, Tuple
@@ -114,6 +114,7 @@ class NamedFeatureProjector(torch.nn.ModuleDict):
         super().__init__()
         checked = _validate_dimensions(dimensions)
         self.feature_names = tuple(checked)
+        self._feature_set = frozenset(checked)
         self._input_dimensions = dict(checked)
         self.input_dimensions = MappingProxyType(self._input_dimensions)
         self.output_dim = int(output_dim)
@@ -151,26 +152,11 @@ class NamedFeatureProjector(torch.nn.ModuleDict):
 
         if not isinstance(values, Mapping):
             raise ContractError("projection values must be a mapping")
-        if any(not isinstance(name, str) or not name for name in values):
-            raise ContractError("projection value keys must be non-empty strings")
-        actual = set(values)
-        expected = set(self.feature_names)
-        if actual != expected:
-            raise ContractError(
-                "projection features must match exactly; missing={}, unknown={}".format(
-                    sorted(expected.difference(actual)), sorted(actual.difference(expected))
-                )
-            )
-        if presence is not None and not isinstance(presence, Mapping):
-            raise ContractError("projection presence must be a mapping")
-        masks = {} if presence is None else dict(presence)
-        if any(not isinstance(name, str) or not name for name in masks):
-            raise ContractError("projection presence keys must be non-empty strings")
-        unknown_masks = set(masks).difference(expected)
-        if unknown_masks:
-            raise ContractError(
-                "unknown projection presence masks: {}".format(sorted(unknown_masks))
-            )
+        if values.keys() != self._feature_set:
+            raise ContractError("projection features must match {}".format(self.feature_names))
+        masks = {} if presence is None else presence
+        if not isinstance(masks, Mapping) or not masks.keys() <= self._feature_set:
+            raise ContractError("projection masks must map configured feature names to tensors")
         projected: Dict[str, torch.Tensor] = {}
         for name in self.feature_names:
             output = self[name](values[name])

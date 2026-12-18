@@ -1,4 +1,4 @@
-"""Small explicit training helpers for quantization premodels."""
+"""PSRQ feature preparation and training."""
 
 from typing import Mapping, Sequence
 

@@ -1,4 +1,4 @@
-"""Nine paper fusion operators reusing canonical model components."""
+"""Local and sequence fusion operators for the benchmark."""
 
 from typing import Mapping, Sequence
 
@@ -18,11 +18,6 @@ from mmctr.models.mm_models.simcen import _MultiLevelExpert, _Segmentation
 LOCAL_FUSIONS = ("cat", "maf", "lmf", "mtfn", "src", "fq-former", "simcen")
 SEQUENCE_FUSIONS = ("dta", "dmf")
 PAPER_FUSIONS = LOCAL_FUSIONS + SEQUENCE_FUSIONS
-
-
-def validate_fusion_setting(model_name: str, method: str) -> None:
-    if method not in PAPER_FUSIONS:
-        raise ContractError("invalid fusion setting: {}/{}".format(model_name, method))
 
 
 class DiagnosticLocalFusion(torch.nn.Module):
@@ -63,9 +58,6 @@ class DiagnosticLocalFusion(torch.nn.Module):
             flat = len(names) * dimension
             self.segmentation = _Segmentation(len(names), dimension, flat)
             self.layer = _MultiLevelExpert(flat * 3, hidden, (0.0, 0.0, 0.0), (True, True, True))
-            # Only the second and subsequent expert layers use residual connections.
-            self.layer.layers[0].noise = None
-            self.layer.layers[0].residual_projection = None
             self.temperature = float(config.get("simcen_cl_temp", 0.1))
             if self.temperature <= 0:
                 raise ContractError("SimCEN temperature must be positive")

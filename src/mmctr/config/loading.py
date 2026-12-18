@@ -7,7 +7,7 @@ from typing import Any, Dict, Mapping, Optional, Union
 import yaml
 
 from .schema import ConfigValidationError, TrainingConfig
-from .runtime import resolve_training_config
+from .runtime import RQConfig, resolve_training_config
 
 
 PathLike = Union[str, Path]
@@ -76,7 +76,7 @@ def find_project_root(path: PathLike) -> Path:
 def load_training_config(
     path: PathLike,
     project_root: Optional[PathLike] = None,
-) -> TrainingConfig:
+) -> Union[TrainingConfig, RQConfig]:
     config_path = Path(path).expanduser().resolve()
     root = (
         Path(project_root).expanduser().resolve()
@@ -85,6 +85,8 @@ def load_training_config(
     )
     payload = load_yaml_mapping(config_path)
     if "training" in payload:
+        if payload.get("model_name", config_path.stem) == "rq":
+            return RQConfig.from_mapping(payload["training"], root)
         return resolve_training_config(payload["training"], root)
     return TrainingConfig.from_mapping(payload, root)
 

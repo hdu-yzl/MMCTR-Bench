@@ -153,3 +153,58 @@ def test_alignment_anchor_depends_only_on_candidate_id(inputs, name):
     torch.testing.assert_close(alignment_features(model, users)["id"], anchor)
     assert not torch.allclose(anchor, anchor.flip(0))
     torch.testing.assert_close(alignment_features(model, items)["id"], anchor.flip(0))
+
+
+@pytest.mark.parametrize("name", ["simcen", "mb"])
+def test_native_multimodal_parameters_receive_gradients(inputs, name):
+    config, data, batch = inputs
+    model = create_model(name, {**config, "hidden_unit": [24, 12]}, data)
+    output = model(batch)
+    loss = F.binary_cross_entropy_with_logits(output.logits, batch.labels)
+    (loss + sum(output.auxiliary_losses.values())).backward()
+    assert not [k for k, p in model.named_parameters() if p.requires_grad and p.grad is None]
+
+
+def test_marn_specific_loss_trains_private_features(inputs):
+    config, data, batch = inputs
+    model = create_model("marn", config, data)
+    model(batch).auxiliary_losses["marn_specific_classifier"].backward()
+    for layer in model.split.specific.values():
+        assert layer.weight.grad.abs().sum() > 0
+    assert model.split.invariant.weight.grad is None
+
+
+def test_mb_id_only_history_fallback(inputs):
+    config, data, batch = inputs
+    model = create_model("mb", config, {**data, "use_mm_seq_features": ["id"]})
+    model(batch).logits.sum().backward()
+    assert model.history_projectors["id"].weight.grad is not None
+
+
+def test_attention_pooling_loads_legacy_bias():
+    from mmctr.models.common.components import AttentionPooling
+
+    pooling = AttentionPooling(4)
+    state = pooling.state_dict()
+    state["bias"] = torch.randn(4)
+    expected = state["projection.bias"] + state["bias"]
+    pooling.load_state_dict(state)
+    torch.testing.assert_close(pooling.projection.bias, expected)
+    assert "bias" not in pooling.state_dict()
+
+
+@pytest.mark.parametrize("name", ["mb", "simcen"])
+def test_native_models_load_old_weights_with_unused_parameters(inputs, name):
+    config, data, sample = inputs
+    model = create_model(name, config, data).eval()
+    old = model.state_dict()
+    if name == "simcen":
+        old["experts.layers.0.noise"] = torch.zeros(320)
+        old["experts.layers.0.residual_projection.weight"] = torch.zeros(160, 48)
+    else:
+        for key, width in [("target_projectors", 16), ("history_projectors", 8)]:
+            old[key + ".id.weight"] = torch.randn(8, width)
+            old[key + ".id.bias"] = torch.randn(8)
+    restored = create_model(name, config, data).eval()
+    restored.load_state_dict(old)
+    torch.testing.assert_close(restored(sample).logits, model(sample).logits)

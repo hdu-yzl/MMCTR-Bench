@@ -1,4 +1,4 @@
-"""Single pure model base for pooled and token-level history architectures."""
+"""Shared methods for pooled and sequence CTR models."""
 
 from abc import ABC, abstractmethod
 from enum import Enum
@@ -21,7 +21,7 @@ class HistoryCapability(str, Enum):
 
 
 class BaseSeqModel(torch.nn.Module, ABC):
-    """Canonical model base with no training, device, logging, or file responsibilities."""
+    """Base class for models that consume a Batch and return a ModelOutput."""
 
     def __init__(self, history_capability: HistoryCapability) -> None:
         super().__init__()
@@ -54,7 +54,7 @@ class BaseSeqModel(torch.nn.Module, ABC):
 
     @abstractmethod
     def forward_batch(self, batch: Batch) -> ModelOutput:
-        """Implement a pure forward pass without mutating ``batch``."""
+        """Compute predictions without modifying ``batch``."""
 
     @staticmethod
     def masked_pool(

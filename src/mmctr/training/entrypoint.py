@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import warnings
 from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
@@ -142,7 +143,6 @@ class Trainer:
                     "original selection and current data fingerprints are recorded separately."
                 )
             self.runtime_kind = "canonical"
-            # Initialize random generators before constructing the model.
             helper.setup_seed(self.train_config["seed"])
             self.dataloader = ensure_canonical_loader(self.dataset_name, source_loader)
             if specification.metadata.get("quantization_artifacts"):
@@ -161,7 +161,6 @@ class Trainer:
             device = helper.get_device(self.train_config["cuda"])
             optimizer, alternating_phases = self._create_optimizer(
                 use_gan_phases=specification.metadata.get("alternating_optimization") == "gmmf_gan",
-                use_training_weight_decay="l2" in training_overrides,
             )
             self.engine = TrainingEngine(
                 self.model,
@@ -213,7 +212,6 @@ class Trainer:
                 raise ValueError("model_name cannot be a model override")
             model_config.update(overrides)
             if uses_quantization and isinstance(model_config.get(self.dataset_name), Mapping):
-                # Apply shared and dataset-specific overrides to the quantized model settings.
                 shared_overrides = dict(overrides)
                 dataset_overrides = shared_overrides.pop(self.dataset_name, {})
                 model_config[self.dataset_name] = {
@@ -221,11 +219,20 @@ class Trainer:
                     **shared_overrides,
                     **dataset_overrides,
                 }
+        unused = {
+            "naml": ("mlp_dims", "dropout", "batch_norm"),
+            "simcen": ("mlp_dims",),
+            "gmmf": ("l2",),
+        }
+        for key in unused.get(self.model_name, ()):
+            if key in model_config:
+                warnings.warn(f"{self.model_name} ignores model.{key}", UserWarning, stacklevel=2)
+                del model_config[key]
         model_config["model_name"] = self.model_name
         return model_config
 
     def _create_optimizer(
-        self, *, use_gan_phases: bool, use_training_weight_decay: bool
+        self, *, use_gan_phases: bool
     ) -> Tuple[torch.optim.Optimizer, Tuple[AlternatingPhase, ...]]:
         """Build the optimizer and any model-specific alternating update phases."""
 
@@ -238,9 +245,6 @@ class Trainer:
             )
             return optimizer, ()
 
-        weight_decay = (
-            self.train_config["l2"] if use_training_weight_decay else self.model.weight_decay
-        )
         optimizer = build_phased_adam(
             self.model.optimization_parameter_groups(),
             {
@@ -248,7 +252,7 @@ class Trainer:
                 "discriminator": self.model.discriminator_learning_rate,
                 "generator": self.model.generator_learning_rate,
             },
-            weight_decay,
+            self.train_config["l2"],
         )
         # GMMF updates these phases after the main CTR step, in this order.
         phases = (

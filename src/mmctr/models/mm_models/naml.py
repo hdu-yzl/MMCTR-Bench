@@ -14,10 +14,6 @@ from mmctr.models.common.components import (
 )
 
 
-class _MaskedUserEncoder(AttentionPooling):
-    """Masked additive attention for the NAML user-history encoder."""
-
-
 class NAML(_SequenceMultimodalModel):
     """Benchmark-adapted NAML with view-level and history-level attention."""
 
@@ -28,14 +24,13 @@ class NAML(_SequenceMultimodalModel):
         self.user_linear = torch.nn.Linear(
             self.projection_dim * len(self.user_feature_names), self.projection_dim
         )
-        self.user_encoder = _MaskedUserEncoder(self.projection_dim)
+        self.user_encoder = AttentionPooling(self.projection_dim)
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
         """Fuse modality views, attend over history and score the target-user dot product."""
 
         target_views = self.project_target(batch)
         history_views = self.project_history(batch)
-        # Build modality-presence masks from the raw features.
         target_presence = {
             name: (
                 torch.ones(batch.batch_size, dtype=torch.bool, device=batch.history_mask.device)

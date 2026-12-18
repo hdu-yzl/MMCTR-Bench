@@ -11,7 +11,7 @@ from mmctr.models.common.components import NamedFeatureProjector, feature_presen
 
 
 class _SequenceMultimodalModel(BaseSeqModel):
-    """Shared pure encoder for user, target-item, and history-token branches."""
+    """Encode user features, target items and history tokens."""
 
     def __init__(self, model_config: Mapping, data_config: Mapping) -> None:
         super().__init__(HistoryCapability.SEQUENCE_TOKENS)
@@ -49,18 +49,6 @@ class _SequenceMultimodalModel(BaseSeqModel):
         missing.extend(name for name in self.user_feature_names if name not in user_dimensions)
         if missing:
             raise ContractError("missing sequence multimodal dimensions: {}".format(missing))
-        selected_dimensions = [
-            ("item.{}".format(name), dimensions[name]) for name in self.feature_names
-        ]
-        selected_dimensions.extend(
-            ("user.{}".format(name), user_dimensions[name]) for name in self.user_feature_names
-        )
-        invalid = {
-            name: int(dimension) for name, dimension in selected_dimensions if int(dimension) <= 0
-        }
-        if invalid:
-            raise ContractError("sequence feature dimensions must be positive: {}".format(invalid))
-
         self.embedding = FeatureEmbedding(int(data_config["id_feature_num"]) + 1, self.latent_dim)
         self.projectors = NamedFeatureProjector(
             {name: int(dimensions[name]) for name in self.feature_names},

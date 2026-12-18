@@ -1,4 +1,4 @@
-"""Adapted QARM/PSRQ fusion studies with injected production quantizers."""
+"""QARM and PSRQ fusion with frozen quantizers."""
 
 import torch
 

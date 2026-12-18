@@ -3,7 +3,6 @@
 import argparse
 from pathlib import Path
 
-
 from mmctr.data import get_data_loader
 from mmctr.quantization import PSRQPretrainer, fit_psrq, psrq_artifact_path
 from mmctr.quantization.training import copy_feature_tables
@@ -19,25 +18,25 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 def train(dataset_name: str, cuda=None) -> None:
     dataset = dataset_name.lower()
     training, data_config, config = load_pretraining_config(PROJECT_ROOT, dataset, "psrq")
-    loader = get_data_loader(dataset, data_config, training.batch_size)
+    loader = get_data_loader(dataset, data_config, training["batch_size"])
     raw_features = loader.get_multi_modal()
     modalities = tuple(name for name in data_config["use_mm_features"] if name != "id")
     features = copy_feature_tables(raw_features, modalities)
     # CTR dropout can be tuned independently of the frozen pretrainer.
     config = dict(config, dropout=config.get("quantizer_dropout", config.get("dropout", 0.0)))
     model = PSRQPretrainer(config, data_config)
-    optimizer = build_optimizer(model, training.optim, training.lr, training.l2)
-    requested_cuda = training.cuda if cuda is None else int(cuda)
+    optimizer = build_optimizer(model, training["optim"], training["lr"], training["l2"])
+    requested_cuda = training["cuda"] if cuda is None else int(cuda)
     device = helper.get_device(requested_cuda)
     loss = fit_psrq(
         model,
         features,
         optimizer,
-        training.max_epochs,
-        max(training.batch_size, model.codebook_size),
+        training["max_epochs"],
+        max(training["batch_size"], model.codebook_size),
         device,
     )
-    destination = psrq_artifact_path(training.quantization_artifact_dir, dataset)
+    destination = psrq_artifact_path(training["quantization_artifact_dir"], dataset)
     model.save(destination, metadata={"dataset": dataset})
     print("saved {} (final_loss={:.6f})".format(destination, loss))
 

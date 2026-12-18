@@ -73,7 +73,6 @@ class AlignmentObjective(torch.nn.Module):
         """Compute the mean discrepancy between two feature sets with five RBF kernels."""
 
         total = torch.cat((left, right), dim=0)
-        # Compute the pairwise squared-distance matrix for the five RBF kernels.
         distance = torch.cdist(total, total, p=2).square()
         n = len(total)
         bandwidth = distance.detach().sum() / (n * n - n)

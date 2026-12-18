@@ -53,6 +53,9 @@ def load_model_config(
         raise ConfigValidationError(["unsupported model training keys: {}".format(sorted(unknown))])
     if "pretraining" in payload:
         values = payload["pretraining"]
-        if not isinstance(values, dict) or set(values) != MODEL_TRAINING_KEYS:
-            raise ConfigValidationError(["pretraining must contain the six training parameters"])
+        required = MODEL_TRAINING_KEYS - {"early_stop_patience"}
+        if not isinstance(values, dict) or not required <= set(values) <= MODEL_TRAINING_KEYS:
+            raise ConfigValidationError(
+                ["pretraining requires lr, l2, batch_size, optim and max_epochs"]
+            )
     return payload

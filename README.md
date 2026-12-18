@@ -62,7 +62,6 @@ python -m mmctr.cli list-models
 python -m mmctr.cli list-datasets
 ```
 
-<!-- MAIN_TABLE_SNAPSHOT_START -->
 ## Reference results
 
 Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029.
@@ -176,7 +175,6 @@ Individual runs may vary with the seed and environment.
 | simcen | 0.759884 ± 0.001956 | 0.260031 ± 0.001611 |
 
 </details>
-<!-- MAIN_TABLE_SNAPSHOT_END -->
 
 
 ## Contact

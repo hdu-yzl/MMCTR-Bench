@@ -80,14 +80,13 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
     def __init__(
         self, model_name: str, method: str, model_config: Mapping, data_config: Mapping
     ) -> None:
-        from mmctr.models.common.layers import DinAttention
         from mmctr.models.common.similarity import SimilarityTiers
         from mmctr.models.mm_models.dmf import _DecoupledTargetAttention
 
         if model_name not in {"dmf", "make"}:
             raise ContractError("similarity fusion adapter only supports DMF and MAKE")
         super().__init__(model_config, data_config)
-        self.study_model, self.fusion_method = model_name, method
+        self.study_model = model_name
         self.structure_policy = "adapted_preserve_similarity_tiers"
         self.sequence_fusion = method in SEQUENCE_FUSIONS
         self.non_id = tuple(n for n in self.feature_names if n != "id")
@@ -131,21 +130,10 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
                 user_dim + self.mlp_dims[-1] + self.projection_dim * int(self.target_id_to_head)
             )
         else:
-            if self.sequence_fusion:
-                self.interest_projection = (
-                    torch.nn.Linear(fusion_dim, self.projection_dim)
-                    if fusion_dim != self.projection_dim
-                    else torch.nn.Identity()
-                )
-                predictor_dim = (
-                    user_dim
-                    + self.projection_dim
-                    + self.projection_dim * len(self.feature_names)
-                    + tier_count
-                )
-            else:
-                self.attention = DinAttention(fusion_dim, self.mlp_dims, self.dropout)
-                predictor_dim = user_dim + 2 * fusion_dim + tier_count
+            self.interest_projection = projection(fusion_dim, self.projection_dim)
+            predictor_dim = (
+                user_dim + self.projection_dim * (1 + len(self.feature_names)) + tier_count
+            )
         self.dnn = MultiLayerPerceptron(
             predictor_dim, self.mlp_dims, self.dropout, batch_norm=self.batch_norm
         )
@@ -171,13 +159,11 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
             losses.update(fused.auxiliary_losses)
             names = self.non_id if self.study_model == "dmf" else self.feature_names
             similarities = self._similarity(target, history, names)
-            target_fused = torch.cat([target[n] for n in self.feature_names], -1)
         else:
-            names = self.non_id if self.study_model == "dmf" else self.feature_names
+            names = self.non_id
             fused = self.study_fusion({n: target[n] for n in names})
             target_fused = fused.fused
             losses.update(fused.auxiliary_losses)
-            # Collect auxiliary fusion losses from the target branch.
             history_fused = torch.stack(
                 [
                     self.study_fusion({n: history[n][:, i] for n in names}).fused
@@ -188,12 +174,9 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
             similarities = torch.nn.functional.cosine_similarity(
                 target_fused.unsqueeze(1), history_fused, dim=-1
             )
-            if self.study_model == "dmf":
-                interest = self.enhanced_mlp(
-                    self.attention(target["id"], history["id"], similarities, batch.history_mask)
-                )
-            else:
-                interest = self.attention(history_fused, batch.history_mask, target_fused)
+            interest = self.enhanced_mlp(
+                self.attention(target["id"], history["id"], similarities, batch.history_mask)
+            )
         tiers = self.tiers(similarities, batch.history_mask)
         if self.study_model == "dmf":
             interest = self.alpha * interest + (1 - self.alpha) * self.center_mlp(tiers)
@@ -201,7 +184,7 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
             if self.target_id_to_head:
                 values.append(target["id"])
         else:
-            values = [user, interest, target_fused, tiers]
+            values = [user, interest, *(target[n] for n in self.feature_names), tiers]
         return ModelOutput(
             self.output(self.dnn(torch.cat(values, -1))),
             auxiliary_losses=losses,
@@ -215,15 +198,11 @@ class AdaptedAttentionFusion(_SequenceMultimodalModel):
     def __init__(
         self, model_name: str, method: str, model_config: Mapping, data_config: Mapping
     ) -> None:
-        from mmctr.models.common.components import AttentionPooling
-        from mmctr.models.common.layers import DinAttention
-
         if model_name not in {"naml", "em3"}:
             raise ContractError("attention fusion adapter only supports NAML and EM3")
         super().__init__(model_config, data_config)
-        self.study_model, self.fusion_method = model_name, method
+        self.study_model = model_name
         self.structure_policy = "adapted_preserve_attention_or_cic"
-        self.sequence_fusion = method in SEQUENCE_FUSIONS
         self.study_fusion = build_diagnostic_fusion(
             method, self.projection_dim, self.feature_names, model_config
         )
@@ -236,29 +215,19 @@ class AdaptedAttentionFusion(_SequenceMultimodalModel):
         )
         if model_name == "naml":
             self.user_linear = torch.nn.Linear(user_width, self.projection_dim)
-            if not self.sequence_fusion:
-                self.attention = AttentionPooling(self.projection_dim)
         else:
             self.cic_temperature = float(model_config.get("cic_tau", 0.1))
             self.cic_weight = float(model_config.get("cic_weight", 0.1))
             if self.cic_temperature <= 0 or self.cic_weight < 0:
                 raise ContractError("invalid EM3 contrastive configuration")
-            if self.sequence_fusion:
-                self.content_fusion = build_diagnostic_fusion(
-                    "maf", self.projection_dim, self.feature_names, model_config
-                )
-                content_width = self.projection_dim
-                interest_width = self.projection_dim
-            else:
-                self.attention = DinAttention(width, self.mlp_dims, self.dropout)
-                content_width = interest_width = width
-                # Feed the full fused vector into EM3 content mapping.
-                del self.fusion_projection
+            self.content_fusion = build_diagnostic_fusion(
+                "maf", self.projection_dim, self.feature_names, model_config
+            )
             self.content_map = MultiLayerPerceptron(
-                content_width, [self.projection_dim], self.dropout, batch_norm=self.batch_norm
+                self.projection_dim, [self.projection_dim], self.dropout, batch_norm=self.batch_norm
             )
             self.dnn = MultiLayerPerceptron(
-                user_width + interest_width + self.projection_dim,
+                user_width + 2 * self.projection_dim,
                 self.mlp_dims,
                 self.dropout,
                 batch_norm=self.batch_norm,
@@ -271,31 +240,13 @@ class AdaptedAttentionFusion(_SequenceMultimodalModel):
         from mmctr.models.mm_models.em3 import EM3
 
         target, history = self.project_target(batch), self.project_history(batch)
-        if self.sequence_fusion:
-            fused = self.study_fusion(target, history, batch.history_mask)
-            interest = self.fusion_projection(fused.fused)
-            losses = dict(fused.auxiliary_losses)
-            target_vector = target["id"]
-            if self.study_model == "em3":
-                target_vector = self.content_fusion(target).fused
-        else:
-            fused = self.study_fusion(target)
-            losses = dict(fused.auxiliary_losses)
-            target_vector = fused.fused
-            sequence = torch.stack(
-                [
-                    self.study_fusion({n: history[n][:, i] for n in self.feature_names}).fused
-                    for i in range(batch.sequence_length)
-                ],
-                1,
-            )
-            if self.study_model == "naml":
-                target_vector = self.fusion_projection(target_vector)
-                sequence = self.fusion_projection(sequence)
-                interest = self.attention(sequence, batch.history_mask)
-            else:
-                interest = self.attention(sequence, batch.history_mask, target_vector)
         user = self.project_user(batch)
+        fused = self.study_fusion(target, history, batch.history_mask)
+        interest = self.fusion_projection(fused.fused)
+        losses = dict(fused.auxiliary_losses)
+        target_vector = (
+            target["id"] if self.study_model == "naml" else self.content_fusion(target).fused
+        )
         if self.study_model == "naml":
             logits = (target_vector * (self.user_linear(user) + interest)).sum(-1)
         else:
@@ -312,6 +263,14 @@ def build_fusion_study_model(
 ):
     """Build the fusion adaptation for the selected model and operator."""
     from .sequence_adapters import AdaptedM3Fusion, AdaptedMixerFusion
+    from .trainer import NATIVE_SITES, replace_local_fusion
+    from .operators import LOCAL_FUSIONS
+
+    if model_name in NATIVE_SITES and method in LOCAL_FUSIONS:
+        from mmctr.models import create_model
+
+        model = create_model(model_name, model_config, data_config)
+        return replace_local_fusion(model, model_name, method, model_config)
 
     if model_name in {"qarm", "psrq"}:
         from mmctr.models.common.registry import create_model_from_artifacts

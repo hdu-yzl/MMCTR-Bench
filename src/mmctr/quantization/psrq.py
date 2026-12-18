@@ -191,7 +191,7 @@ class _PSRQAutoEncoder(torch.nn.Module):
 
 
 class PSRQPretrainer(torch.nn.Module):
-    """Multimodal PSRQ autoencoder and code provider without optimizer or path state."""
+    """Learn modality-specific and joint item codes."""
 
     artifact_kind = "progressive-semantic-residual-quantizer"
 

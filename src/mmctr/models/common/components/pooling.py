@@ -134,8 +134,15 @@ class AttentionPooling(SequencePooling):
     def __init__(self, dimension: int) -> None:
         super().__init__(dimension)
         self.projection = torch.nn.Linear(dimension, dimension, bias=True)
-        self.bias = torch.nn.Parameter(torch.randn(dimension))
+        torch.nn.init.normal_(self.projection.bias)
         self.query = torch.nn.Parameter(torch.randn(dimension))
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        # Older checkpoints added a second bias before tanh.
+        if prefix + "bias" in state_dict:
+            key = prefix + "projection.bias"
+            state_dict[key] = state_dict[key] + state_dict.pop(prefix + "bias")
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
     def forward(
         self,
@@ -144,7 +151,7 @@ class AttentionPooling(SequencePooling):
         target: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         self._validate_inputs(sequence, mask, target)
-        transformed = torch.tanh(self.projection(sequence) + self.bias)
+        transformed = torch.tanh(self.projection(sequence))
         scores = torch.einsum("d,bld->bl", self.query, transformed)
         weights = masked_softmax(scores, mask)
         return torch.sum(weights.unsqueeze(-1) * sequence, dim=1)

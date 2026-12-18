@@ -92,7 +92,7 @@ def _atomic_write_text(path: Path, content: str) -> None:
 
 def _package_versions() -> Dict[str, str]:
     versions = {}
-    for distribution in ("numpy", "torch", "tensorflow"):
+    for distribution in ("numpy", "torch", "scikit-learn", "transformers", "pyarrow", "Pillow"):
         try:
             versions[distribution] = importlib_metadata.version(distribution)
         except importlib_metadata.PackageNotFoundError:

@@ -35,10 +35,13 @@ class _ModalitySplit(torch.nn.Module):
         )
         self.invariant = torch.nn.Linear(dimension, dimension)
 
+    def encode_specific(self, features: Mapping[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        return {name: layer(features[name]) for name, layer in self.specific.items()}
+
     def forward(
         self, features: Mapping[str, torch.Tensor]
     ) -> Tuple[Dict[str, torch.Tensor], Dict[str, torch.Tensor]]:
-        specific = {name: self.specific[name](features[name]) for name in self.feature_names}
+        specific = self.encode_specific(features)
         invariant = {name: self.invariant(features[name]) for name in self.feature_names}
         return specific, invariant
 
@@ -100,7 +103,7 @@ class _ModalitySpecificClassifier(torch.nn.Module):
         )
 
     def forward(self, features: Mapping[str, torch.Tensor]) -> torch.Tensor:
-        stacked = torch.stack([features[name].detach() for name in self.feature_names], dim=1)
+        stacked = torch.stack([features[name] for name in self.feature_names], dim=1)
         logits = self.classifier(stacked)
         labels = torch.arange(self.feature_count, device=stacked.device).repeat(stacked.shape[0])
         return torch.nn.functional.cross_entropy(logits.reshape(-1, self.feature_count), labels)

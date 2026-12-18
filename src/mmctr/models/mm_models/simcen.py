@@ -43,34 +43,38 @@ class _Segmentation(torch.nn.Module):
 
 
 class _ExpertLinear(torch.nn.Module):
-    def __init__(self, input_dim: int, output_dim: int) -> None:
+    def __init__(self, input_dim: int, output_dim: int, *, residual: bool) -> None:
         super().__init__()
-        if output_dim % 3:
-            raise ContractError("SimCEN hidden dimensions must be divisible by three")
+        if output_dim <= 0 or output_dim % 3:
+            raise ContractError("SimCEN hidden dimensions must be positive multiples of three")
         self.linear = torch.nn.Linear(input_dim, output_dim)
         third = output_dim // 3
         self.gate = torch.nn.Sequential(torch.nn.Linear(third, third), torch.nn.Sigmoid())
         self.gate_temperature = torch.nn.Parameter(torch.ones(third))
-        self.noise = torch.nn.Parameter(torch.empty(third * 2))
-        input_third = input_dim // 3
-        self.residual_projection = (
-            torch.nn.Identity()
-            if input_third == third
-            else torch.nn.Linear(input_third, third, bias=False)
-        )
-        torch.nn.init.uniform_(self.noise)
-
-    def forward(
-        self, values: torch.Tensor, residual: bool
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        previous_v1 = previous_v2 = None
+        self.residual = residual
         if residual:
-            _, previous_v1, previous_v2 = torch.chunk(values, chunks=3, dim=-1)
+            self.noise = torch.nn.Parameter(torch.empty(third * 2))
+            input_third = input_dim // 3
+            self.residual_projection = (
+                torch.nn.Identity()
+                if input_third == third
+                else torch.nn.Linear(input_third, third, bias=False)
+            )
+            torch.nn.init.uniform_(self.noise)
+
+    def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
+        if not self.residual:
+            state_dict.pop(prefix + "noise", None)
+            state_dict.pop(prefix + "residual_projection.weight", None)
+        super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
+
+    def forward(self, values: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         ego, view1, view2 = torch.chunk(self.linear(values), chunks=3, dim=-1)
         gate = self.gate(ego) / self.gate_temperature.clamp(min=1e-3)
         view1 = gate * view1 + view1
         view2 = gate * view2 + view2
-        if previous_v1 is not None and previous_v2 is not None:
+        if self.residual:
+            _, previous_v1, previous_v2 = values.chunk(3, dim=-1)
             noise1, noise2 = torch.chunk(self.noise, chunks=2, dim=-1)
             view1 = view1 + noise1 + self.residual_projection(previous_v1)
             view2 = view2 + noise2 + self.residual_projection(previous_v2)
@@ -89,7 +93,7 @@ class _MultiLevelExpert(torch.nn.Module):
         dimensions = (input_dim,) + tuple(hidden_dims)
         self.layers = torch.nn.ModuleList(
             [
-                _ExpertLinear(dimensions[index], dimensions[index + 1])
+                _ExpertLinear(dimensions[index], dimensions[index + 1], residual=index > 0)
                 for index in range(len(hidden_dims))
             ]
         )
@@ -111,7 +115,7 @@ class _MultiLevelExpert(torch.nn.Module):
 
     def forward(self, values: torch.Tensor) -> torch.Tensor:
         for index, layer in enumerate(self.layers):
-            experts = layer(values, residual=index > 0)
+            experts = layer(values)
             transformed = [
                 dropout(torch.relu(norm(expert)))
                 for expert, norm, dropout in zip(experts, self.norms[index], self.dropouts[index])
@@ -135,8 +139,6 @@ class SimCEN(_PooledMultimodalModel):
         )
         if not hidden_dims:
             raise ContractError("SimCEN hidden_unit cannot be empty")
-        if any(value % 3 for value in hidden_dims):
-            raise ContractError("SimCEN hidden dimensions must be divisible by three")
         self.temperature = float(model_config.get("cl_temperature", 0.1))
         if self.temperature <= 0:
             raise ContractError("SimCEN contrastive temperature must be positive")

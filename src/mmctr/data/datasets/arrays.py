@@ -1,4 +1,4 @@
-"""Memory-mapped named-array dataset shared by canonical dataset implementations."""
+"""Memory-mapped interaction arrays and item features."""
 
 import hashlib
 import json
@@ -60,7 +60,7 @@ def load_manifest(path: Path) -> DatasetManifest:
 
 
 def existing_dataset(root: Path, name: str) -> Optional[DatasetManifest]:
-    """A fresh checkout can contain a reference manifest without any generated data."""
+    """Check whether the directory contains only a reference manifest."""
     if not root.exists():
         return None
     contents = list(root.iterdir())

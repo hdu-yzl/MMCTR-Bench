@@ -30,8 +30,7 @@ def make_trainer(tmp_path, isolated_project_config):
             model_overrides={
                 "latent_dim": 8,
                 "projection_dim": 8,
-                "mlp_dims": [16, 8],
-                "hidden_unit": [30],
+                **({"hidden_unit": [30]} if model_name == "simcen" else {"mlp_dims": [16, 8]}),
                 "dropout": 0.0,
                 "batch_norm": False,
                 "ego_batch_norm": False,

@@ -34,10 +34,9 @@ def get_logger(
     fmt: str = LOG_FMT,
     filename: Optional[str] = None,
 ) -> logging.Logger:
-    """Return a named console/file logger using the optional explicit filename."""
+    """Configure console logging and an optional log file."""
     logger = logging.getLogger(name)
 
-    # Return the existing logger when its handlers are already configured.
     if logger.handlers:
         return logger
 
@@ -55,6 +54,5 @@ def get_logger(
         file_handler.setFormatter(logging.Formatter(fmt, datefmt=DATE_FMT))
         logger.addHandler(file_handler)
 
-    # Send records only to this logger's configured handlers.
     logger.propagate = False
     return logger

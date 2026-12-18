@@ -28,6 +28,16 @@ class AntM2CHistoryTests(unittest.TestCase):
         self.assertEqual((0, 1, 1), histories[2].history_item_indices)
         assert_no_future_leakage(histories)
 
+    def test_same_timestamp_click_cannot_enter_history(self):
+        from dataclasses import replace
+
+        records = [self.interaction("a", 1, 1, 1), self.interaction("b", 2, 1, 1)]
+        histories = build_histories(records, sequence_length=2)
+        assert_no_future_leakage(histories)
+        histories[1] = replace(histories[1], history_item_indices=(0, 1), history_length=1)
+        with self.assertRaisesRegex(ContractError, "earlier clicks"):
+            assert_no_future_leakage(histories)
+
     def test_duplicate_event_id_is_rejected(self):
         record = self.interaction("same", 1, 1, 1)
         with self.assertRaisesRegex(ContractError, "unique"):

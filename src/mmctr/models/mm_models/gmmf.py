@@ -122,13 +122,10 @@ class GMMF(_SequenceMultimodalModel):
         self.adversarial_start_epoch = int(model_config.get("N", 1))
         self.discriminator_learning_rate = float(model_config.get("lr_disc", 1e-4))
         self.generator_learning_rate = float(model_config.get("lr_gen", 1e-4))
-        self.weight_decay = float(model_config.get("l2", 1e-7))
         if self.adversarial_start_epoch < 0:
             raise ContractError("GMMF adversarial start epoch must be non-negative")
         if self.discriminator_learning_rate <= 0.0 or self.generator_learning_rate <= 0.0:
             raise ContractError("GMMF adversarial learning rates must be positive")
-        if self.weight_decay < 0.0:
-            raise ContractError("GMMF weight decay must be non-negative")
 
         self.autoencoders = torch.nn.ModuleDict(
             {name: _AutoEncoder(self.projection_dim) for name in self.modal_names}

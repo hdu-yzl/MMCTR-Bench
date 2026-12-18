@@ -197,6 +197,9 @@ def test_manual_model_parameters_train_with_native_optimizers(model_name, tmp_pa
     torch.set_num_threads(1)
     _, catalog, _ = prepare_fixture(tmp_path)
     model = {"latent_dim": 4, "projection_dim": 8, "mlp_dims": [8], "batch_norm": False}
+    if model_name == "simcen":
+        model.pop("mlp_dims")
+        model["hidden_unit"] = [24]
     if model_name == "gmmf":
         model.update(lr_disc=0.002, lr_gen=0.003)
     trainer = Trainer(

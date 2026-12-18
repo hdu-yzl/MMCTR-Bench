@@ -132,28 +132,18 @@ class MCCA(_QuantizedSequenceModel):
 
         raw_target = self._raw_target(batch)
         raw_history = self._raw_history(batch)
-        modality_codes, joint_codes = self.quantizer.encode_items(raw_target)
+        _, joint_codes = self.quantizer.encode_items(raw_target)
         history_codes = self.quantizer.encode_history(raw_history)
 
-        target = {
-            "id": self.projectors["id"](
-                self.embedding(self._target_feature(batch, "id")).squeeze(1)
-            )
-        }
+        target_id = self.projectors["id"](
+            self.embedding(self._target_feature(batch, "id")).squeeze(1)
+        )
         history = {"id": self.projectors["id"](self.embedding(batch.history_features["id"]))}
         for name in self.quantized_modalities:
-            target_embedding = self._embed_codes(name, modality_codes[name])
-            target_embedding = target_embedding * self._present(raw_target[name]).unsqueeze(-1)
             history_embedding = self._embed_codes(name, history_codes[name])
-            history_embedding = history_embedding * self._present(raw_history[name]).unsqueeze(-1)
-            target[name] = self.projectors[name](target_embedding)
-            history[name] = self.projectors[name](history_embedding)
-            target[name] = target[name] * self._present(raw_target[name]).unsqueeze(-1)
-            history[name] = history[name] * self._present(raw_history[name]).unsqueeze(-1)
-        history = {
-            name: apply_sequence_mask(values, batch.history_mask)
-            for name, values in history.items()
-        }
+            present = self._present(raw_history[name]) & batch.history_mask
+            history[name] = apply_feature_mask(self.projectors[name](history_embedding), present)
+        history["id"] = apply_sequence_mask(history["id"], batch.history_mask)
 
         joint = torch.cat(
             [self.joint_embeddings[level](joint_codes[:, level]) for level in range(self.n_levels)],
@@ -162,18 +152,17 @@ class MCCA(_QuantizedSequenceModel):
         joint_present = torch.stack(
             [self._present(raw_target[name]) for name in self.quantized_modalities], dim=-1
         ).any(dim=-1)
-        joint = self.joint_projector(apply_feature_mask(joint, joint_present))
+        joint = self.joint_projector(joint)
         joint = apply_feature_mask(joint, joint_present)
 
         pooled = {}
         for name in self.feature_names:
             # Use target IDs for ID history and joint content codes for other modalities.
-            query = target["id"] if name == "id" else joint
+            query = target_id if name == "id" else joint
             pooled[name] = self.history_attention[name](query, history[name], batch.history_mask)
         history_vector = torch.cat([pooled[name] for name in self.feature_names], dim=-1)
         user = self.project_user(batch)
-        # Pass the target ID embedding alongside joint-code and history features.
-        head_inputs = [user, history_vector, joint, target["id"]]
+        head_inputs = [user, history_vector, joint, target_id]
         hidden = self.dnn(torch.cat(head_inputs, dim=-1))
         return ModelOutput(
             self.output(hidden),

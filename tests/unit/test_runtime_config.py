@@ -11,6 +11,7 @@ from tests.fixtures.manifests import write_manifest
 
 from mmctr.config import (
     load_model_config,
+    load_training_config,
     load_yaml_mapping,
     resolve_training_config,
     runtime_defaults,
@@ -23,14 +24,19 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_every_model_configuration_resolves():
     for path in (ROOT / "configs/models").glob("*/*.yaml"):
         payload = load_model_config(ROOT / "configs/models", path.parent.name, path.stem)
+        if path.stem == "rq":
+            assert set(payload["training"]) == {"batch_size"}
+            assert load_training_config(path).batch_size == payload["training"]["batch_size"]
+            assert "dimension" not in payload["model"]
+            continue
         resolved = resolve_training_config(payload["training"], ROOT)
         assert resolved.lr == payload["training"]["lr"]
         assert resolved.seed == 2025
         assert resolved.quantization_artifact_dir == ROOT / "outputs/quantization/artifacts"
         if path.stem == "psrq":
-            pretraining = resolve_training_config(payload["pretraining"], ROOT)
-            assert pretraining.lr == 0.001
-            assert pretraining.max_epochs == 20
+            assert "early_stop_patience" not in payload["pretraining"]
+            assert payload["pretraining"]["lr"] == 0.001
+            assert payload["pretraining"]["max_epochs"] == 20
 
 
 def test_missing_model_hyperparameter_has_no_hidden_fallback(tmp_path):

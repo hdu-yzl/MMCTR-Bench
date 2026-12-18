@@ -1,4 +1,4 @@
-"""Build leakage-safe CTR samples from the official TikTok split files."""
+"""Build prefix histories and exclude each user's positives across all splits from negatives."""
 
 import json
 import tempfile
@@ -227,7 +227,7 @@ def prepare_tiktok(
     negative_ratio: int = 5,
     seed: int = 42,
 ) -> DatasetManifest:
-    """Create or verify leakage-safe TikTok CTR splits inside ``output_dir``."""
+    """Create or verify TikTok CTR splits inside ``output_dir``."""
 
     raw_dir = Path(raw_dir)
     output_dir = Path(output_dir)

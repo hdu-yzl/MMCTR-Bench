@@ -1,4 +1,4 @@
-"""Canonical lazy registry for production model implementations."""
+"""Load model classes on demand by name."""
 
 from typing import Any, Mapping
 

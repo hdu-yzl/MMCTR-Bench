@@ -182,7 +182,6 @@ class DMF(_SequenceMultimodalModel):
         center_interest = self.center_mlp(tiers)
         interest = self.alpha * enhanced_interest + (1.0 - self.alpha) * center_interest
         user = self.project_user(batch)
-        # Concatenate user features, the combined interest vector and the target ID.
         head_inputs = [user, interest, target_features["id"]]
         logits = self.output(self.dnn(torch.cat(head_inputs, dim=-1)))
         return ModelOutput(

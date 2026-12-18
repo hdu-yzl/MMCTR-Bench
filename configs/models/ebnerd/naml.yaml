@@ -1,12 +1,6 @@
 model:
   latent_dim: 16
   projection_dim: 128
-  mlp_dims:
-  - 1024
-  - 512
-  - 256
-  dropout: 0.0
-  batch_norm: true
 training:
   lr: 0.001
   l2: 1.0e-07

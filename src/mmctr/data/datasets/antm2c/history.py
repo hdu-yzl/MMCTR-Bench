@@ -1,4 +1,4 @@
-"""Leakage-safe single-scan AntM2C history construction."""
+"""AntM2C click histories grouped by user and timestamp."""
 
 from collections import deque
 from dataclasses import dataclass, field
@@ -80,7 +80,9 @@ def build_histories(
     histories: Dict[Any, ClickHistory] = {}
     output: List[InteractionHistory] = []
     for record in records:
-        history = histories.setdefault(record.user_id, ClickHistory(sequence_length))
+        if record.user_id not in histories:
+            histories[record.user_id] = ClickHistory(sequence_length)
+        history = histories[record.user_id]
         clicked = record.item_index if record.label == float(positive_label) else 0
         values = history.observe(record.timestamp, clicked)
         padding = (padding_id,) * (sequence_length - len(values))
@@ -94,8 +96,12 @@ def build_histories(
     return output
 
 
-def assert_no_future_leakage(records: Iterable[InteractionHistory]) -> None:
-    """Validate lengths/padding and monotonic per-user event order."""
+def assert_no_future_leakage(
+    records: Iterable[InteractionHistory], padding_id: int = 0, positive_label: float = 1.0
+) -> None:
+    """Check each history against earlier clicks in a complete ordered event stream."""
+
+    histories: Dict[Any, ClickHistory] = {}
 
     last_key_by_user: Dict[Any, Tuple[datetime, str]] = {}
     for record in records:
@@ -105,11 +111,17 @@ def assert_no_future_leakage(records: Iterable[InteractionHistory]) -> None:
         if previous_key is not None and current_key < previous_key:
             raise ContractError("history records are not in stable temporal order")
         last_key_by_user[interaction.user_id] = current_key
-        if record.history_length < 0 or record.history_length > len(record.history_item_indices):
-            raise ContractError("invalid history_length")
-        padding_count = len(record.history_item_indices) - record.history_length
-        if any(value != 0 for value in record.history_item_indices[:padding_count]):
-            raise ContractError("history must use left padding")
+        width = len(record.history_item_indices)
+        if interaction.user_id not in histories:
+            histories[interaction.user_id] = ClickHistory(width)
+        history = histories[interaction.user_id]
+        if not width or history.clicks.maxlen != width:
+            raise ContractError("inconsistent history width")
+        clicked = interaction.item_index if interaction.label == positive_label else 0
+        prefix = history.observe(interaction.timestamp, clicked)
+        expected = (padding_id,) * (width - len(prefix)) + prefix
+        if record.history_length != len(prefix) or record.history_item_indices != expected:
+            raise ContractError("history must contain only earlier clicks with left padding")
 
 
 __all__ = ["Interaction", "InteractionHistory", "assert_no_future_leakage", "build_histories"]

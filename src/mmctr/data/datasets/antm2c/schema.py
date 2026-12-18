@@ -10,6 +10,20 @@ from mmctr.core import ContractError
 
 
 ANTM2C_SCHEMA_VERSION = 1
+TRAIN_CUTOFF = datetime(2023, 8, 3)
+VALIDATION_CUTOFF = datetime(2023, 8, 5)
+
+
+def split_for_timestamp(
+    timestamp: datetime,
+    train_end: datetime = TRAIN_CUTOFF,
+    validation_end: datetime = VALIDATION_CUTOFF,
+) -> str:
+    if not isinstance(timestamp, datetime):
+        raise ContractError("timestamp must be a datetime")
+    if timestamp <= train_end:
+        return "train"
+    return "val" if timestamp <= validation_end else "test"
 
 
 class FeatureOwner(str, Enum):
@@ -17,7 +31,6 @@ class FeatureOwner(str, Enum):
 
     INTERACTION_CONTEXT = "interaction_context"
     ITEM = "item"
-    ITEM_CANDIDATE = "item_candidate"
 
 
 @dataclass(frozen=True)
@@ -148,8 +161,8 @@ class AntM2CProtocol:
     sequence_length: int = 5
     padding_id: int = 0
     item_index_start: int = 1
-    train_end: datetime = datetime(2023, 8, 3, 0, 0, 0)
-    validation_end: datetime = datetime(2023, 8, 5, 0, 0, 0)
+    train_end: datetime = TRAIN_CUTOFF
+    validation_end: datetime = VALIDATION_CUTOFF
     schema_version: int = ANTM2C_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -171,22 +184,7 @@ class AntM2CProtocol:
         return "{}:{}:{}".format(self.data_version, shard, int(source_row))
 
     def split_for(self, timestamp: datetime) -> str:
-        if not isinstance(timestamp, datetime):
-            raise ContractError("timestamp must be a datetime")
-        if timestamp <= self.train_end:
-            return "train"
-        if timestamp <= self.validation_end:
-            return "val"
-        return "test"
-
-    @staticmethod
-    def history_order_key(record: Mapping[str, Any]):
-        try:
-            return record["user_id"], record["timestamp"], record["event_id"]
-        except KeyError as error:
-            raise ContractError(
-                "history records require user_id, timestamp, and event_id"
-            ) from error
+        return split_for_timestamp(timestamp, self.train_end, self.validation_end)
 
 
 def field_spec(name: str) -> FieldSpec:
