@@ -8,6 +8,11 @@ the training arrays and `manifest.json` locally in `data/processed/<dataset>/`.
 All four commands accept `--raw-dir`, `--output-dir` and `--seed`. Use `--help`
 to see dataset-specific options.
 
+With default settings, the four processed datasets total about **174.9 GB**,
+excluding raw inputs, checkpoints and temporary files. In the output trees,
+`<split>` stands for `train`, `val` or `test`. Braces group separate files,
+so `{image,text}.npy` means `image.npy` and `text.npy`.
+
 ## AntM2C
 
 [AntM2C](https://www.atecup.cn/OfficalDataSet) contains clicks on Alipay services,
@@ -36,6 +41,23 @@ data/raw/antm2c/
 python -m mmctr.data.datasets.antm2c
 ```
 
+**Processed output · 173.3 GB**
+
+```text
+data/processed/antm2c/
+├── manifest.json
+├── layout.json
+├── conversion_audit.json
+├── items/features/
+│   ├── image.npy
+│   └── text.npy
+└── splits/<split>/shard-*/
+    ├── shard.json
+    ├── {event_id,user_index,item_index,history_item_index}.npy
+    ├── {labels,domain,timestamp}.npy
+    └── {service_text,query_text,bill_text,entity_text,time_context}.npy
+```
+
 ## MicroLens
 
 [MicroLens](https://github.com/westlake-repl/MicroLens) pairs short-video
@@ -53,6 +75,17 @@ data/raw/microlens/
 
 ```bash
 python -m mmctr.data.datasets.microlens
+```
+
+**Processed output · 874.2 MB**
+
+```text
+data/processed/microlens/
+├── manifest.json
+├── item_features/
+│   └── {item_ids,image,text}.npy
+└── splits/<split>/
+    └── {user_ids,item_ids,history_item_ids,labels}.npy
 ```
 
 ## TikTok
@@ -75,6 +108,17 @@ data/raw/tiktok/
 
 ```bash
 python -m mmctr.data.datasets.tiktok
+```
+
+**Processed output · 52.3 MB**
+
+```text
+data/processed/tiktok/
+├── manifest.json
+├── item_features/
+│   └── {item_ids,image,text,audio}.npy
+└── splits/<split>/
+    └── {user_ids,item_ids,history_item_ids,labels}.npy
 ```
 
 ## EB-NeRD
@@ -104,6 +148,27 @@ data/raw/ebnerd/
 
 ```bash
 python -m mmctr.data.datasets.ebnerd
+```
+
+**Processed output · 646.7 MB**
+
+```text
+data/processed/ebnerd/
+├── manifest.json
+├── mappings/original_user_ids.npy
+├── item_features/
+│   ├── {item_ids,original_item_ids}.npy
+│   └── {image,image_present,text,text_present}.npy
+├── splits/<split>/
+│   ├── {user_ids,item_ids,history_item_ids,labels}.npy
+│   └── {impression_ids,candidate_positions,timestamps}.npy
+├── categorical/
+│   ├── {articles,train_profiles,validation_profiles}.npy
+│   └── <split>_context.npy
+└── structured/
+    ├── {articles,published,train_profiles,validation_profiles}.npy
+    └── <split>/
+        └── {context,history_frequency,impression_index,profile_index}.npy
 ```
 
 ## Data Paths
