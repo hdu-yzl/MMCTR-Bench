@@ -441,6 +441,11 @@ def test_cli_defaults_to_full_dataset_and_retains_impressions_stage(
     assert json.loads(capsys.readouterr().out)["fingerprint"] == manifest.fingerprint
     assert "id_features" in manifest.metadata
     assert manifest.metadata["test_sampling"]["seed"] == 2025
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "manifest.json").write_bytes((output / "manifest.json").read_bytes())
+    assert main(["--output-dir", str(checkout)]) == 0
+    assert validate_ebnerd(checkout).fingerprint == manifest.fingerprint
     assert main(["--impressions-only", "--output-dir", "first"]) == 0
     first = validate_ebnerd(tmp_path / "first")
     assert "test_sampling" not in first.metadata

@@ -1,6 +1,5 @@
 """Train-vocabulary categorical IDs and fixed numeric buckets, without dense model inputs."""
 
-import os
 import shutil
 import tempfile
 from collections import Counter
@@ -10,7 +9,7 @@ from typing import Dict, List, Set
 import numpy as np
 
 from mmctr.core import ContractError
-from mmctr.data.datasets.arrays import save_manifest, sha256_file
+from mmctr.data.datasets.arrays import existing_dataset, publish_dataset, save_manifest, sha256_file
 from mmctr.data.manifest import DatasetManifest
 
 from .enrichment import (
@@ -202,7 +201,7 @@ def prepare_id_features(source_dir: Path, raw_dir: Path, output_dir: Path) -> Da
     for name, digest in parent.metadata["source_sha256"].items():
         if sha256_file(raw_path / name) != digest:
             raise ContractError("raw source hash mismatch: " + name)
-    if output_path.exists():
+    if existing_dataset(output_path, "ebnerd") is not None:
         result = validate_ebnerd(output_path)
         if result.metadata.get("id_features", {}).get("parent_fingerprint") != parent.fingerprint:
             raise ContractError("ID output has a different parent")
@@ -301,5 +300,5 @@ def prepare_id_features(source_dir: Path, raw_dir: Path, output_dir: Path) -> Da
         payload.update(metadata=metadata)
         manifest = DatasetManifest(**payload)
         save_manifest(manifest, staging_dir / "manifest.json")
-        os.replace(str(staging_dir), str(output_path))
+        publish_dataset(staging_dir, output_path)
     return manifest

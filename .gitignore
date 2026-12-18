@@ -52,6 +52,7 @@ data/raw/
 data/processed/**
 !data/processed/*/
 !data/processed/antm2c/manifest.json
+!data/processed/ebnerd/manifest.json
 !data/processed/microlens/manifest.json
 !data/processed/tiktok/manifest.json
 
