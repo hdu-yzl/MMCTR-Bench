@@ -2,8 +2,6 @@
 
 from typing import Mapping
 
-import torch
-
 from mmctr.core import Batch, ModelOutput
 from mmctr.models.common.components import MTFNFusion
 from mmctr.models.common.multimodal import _PooledMultimodalModel
@@ -25,7 +23,8 @@ class MTFN(_PooledMultimodalModel):
         target = self.target_fusion(self.project_target(batch)).fused
         history_tokens = self.history_fusion(self.project_history(batch)).fused
         history = self.masked_pool(history_tokens, batch.history_mask)
-        return ModelOutput(self.out_put(self.dnn(torch.cat([target, history], dim=-1))))
+        features = self.prediction_features(batch, target, history)
+        return ModelOutput(self.out_put(self.dnn(features)))
 
 
 __all__ = ["MTFN"]

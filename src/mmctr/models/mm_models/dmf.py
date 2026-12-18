@@ -6,7 +6,7 @@ import torch
 
 from mmctr.core import Batch, ContractError, ModelOutput
 from mmctr.models.common.sequence import _SequenceMultimodalModel
-from mmctr.models.common.similarity import SimilarityTiers
+from mmctr.models.common.similarity import SimilarityTiers, interpolation_bins
 from mmctr.models.common.base import BaseSeqModel
 from mmctr.models.common.layers import FeatureEmbedding, MultiLayerPerceptron
 from mmctr.models.common.components import NamedFeatureProjector, apply_sequence_mask
@@ -36,6 +36,8 @@ class _DecoupledTargetAttention(torch.nn.Module):
         attention_dim: int,
         bucket_count: int,
         dropout: float,
+        *,
+        interpolate: bool = False,
     ) -> None:
         super().__init__()
         if attention_dim <= 0:
@@ -44,6 +46,7 @@ class _DecoupledTargetAttention(torch.nn.Module):
         self.key = torch.nn.Linear(dimension, attention_dim)
         self.value = torch.nn.Linear(dimension, attention_dim)
         self.discretizer = _SimilarityDiscretizer(bucket_count)
+        self.interpolate = interpolate
         self.similarity_key = FeatureEmbedding(bucket_count, attention_dim)
         self.similarity_value = FeatureEmbedding(bucket_count, attention_dim)
         self.dropout = torch.nn.Dropout(dropout)
@@ -57,10 +60,20 @@ class _DecoupledTargetAttention(torch.nn.Module):
         mask: torch.Tensor,
     ) -> torch.Tensor:
         query = self.query(target_id)
-        buckets = self.discretizer(similarities)
-        # Add the learned similarity-bin embeddings to the ID attention keys and values.
-        keys = self.key(history_id) + self.similarity_key(buckets)
-        values = self.value(history_id) + self.similarity_value(buckets)
+        if self.interpolate:
+            bins = self.discretizer
+            low, high, weight = interpolation_bins(
+                similarities, bins.bucket_count, bins.minimum, bins.maximum
+            )
+            weight = weight.unsqueeze(-1)
+            key_bias = torch.lerp(self.similarity_key(low), self.similarity_key(high), weight)
+            value_bias = torch.lerp(self.similarity_value(low), self.similarity_value(high), weight)
+        else:
+            buckets = self.discretizer(similarities)
+            key_bias = self.similarity_key(buckets)
+            value_bias = self.similarity_value(buckets)
+        keys = self.key(history_id) + key_bias
+        values = self.value(history_id) + value_bias
         scores = torch.einsum("bd,bld->bl", query, keys) / self.scale
         weights = self.dropout(BaseSeqModel.masked_softmax(scores, mask))
         return torch.sum(weights.unsqueeze(-1) * values, dim=1)

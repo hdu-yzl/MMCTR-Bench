@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 
 import torch
 
@@ -75,6 +76,27 @@ class CanonicalMultimodalTests(unittest.TestCase):
                     self.assertIn("simcen_contrastive", output.auxiliary_losses)
                 output.logits.sum().backward()
                 self.assertTrue(any(value.grad is not None for value in model.parameters()))
+
+    def test_pooled_models_use_all_five_context_fields_for_ctr(self):
+        config, data = self.configs()
+        config.update(mlp_dims=[32], hidden_unit=[24])
+        data.update(user_features=["id", "text"], user_features_dim={"text": 3840})
+        for name in ("mb", "lmf", "simcen", "mtfn", "pamd", "dnn_mm"):
+            with self.subTest(name=name):
+                torch.manual_seed(2025)
+                model = create_model(name, config, data).eval()
+                context = torch.randn(2, 3840, requires_grad=True)
+                batch = replace(make_batch(), context_features={"text": context})
+                logits = model(batch).logits
+                torch.nn.functional.binary_cross_entropy_with_logits(
+                    logits, batch.labels
+                ).backward()
+                self.assertIsNotNone(context.grad)
+                for field in context.grad.chunk(5, dim=-1):
+                    self.assertTrue(torch.isfinite(field).all())
+                    self.assertGreater(field.abs().sum().item(), 0)
+                empty = replace(batch, context_features={"text": torch.zeros_like(context)})
+                self.assertFalse(torch.allclose(logits, model(empty).logits))
 
 
 if __name__ == "__main__":

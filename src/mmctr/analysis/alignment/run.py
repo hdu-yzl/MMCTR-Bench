@@ -23,7 +23,8 @@ def attach(trainer, setting):
     objective = AlignmentObjective(method, names, model.projection_dim, setting["weight"])
     attach_alignment(trainer, objective, extract)
     return {
-        "interface": "candidate-side, ID-anchored",
+        "interface": "candidate item ID and candidate modalities",
+        "adversarial_generator": "swap ID and content labels" if method == "adversarial" else None,
         "auxiliary_projections": list(extract.projections),
         "native_backbone": "unchanged",
         "infonce_temperature": 0.07,

@@ -63,6 +63,9 @@ class DiagnosticLocalFusion(torch.nn.Module):
             flat = len(names) * dimension
             self.segmentation = _Segmentation(len(names), dimension, flat)
             self.layer = _MultiLevelExpert(flat * 3, hidden, (0.0, 0.0, 0.0), (True, True, True))
+            # Only the second and subsequent expert layers use residual connections.
+            self.layer.layers[0].noise = None
+            self.layer.layers[0].residual_projection = None
             self.temperature = float(config.get("simcen_cl_temp", 0.1))
             if self.temperature <= 0:
                 raise ContractError("SimCEN temperature must be positive")
@@ -123,6 +126,7 @@ class DiagnosticSequenceFusion(torch.nn.Module):
             attention_dim,
             int(config.get("num_buckets", 35)),
             float(config.get("dta_dropout", 0.0)) if method == "dta" else dropout,
+            interpolate=True,
         )
         self.output_dim = attention_dim
         inner = config.get("dmf_inner_fusion", "cat") if method == "dmf" else "cat"
@@ -130,7 +134,7 @@ class DiagnosticSequenceFusion(torch.nn.Module):
         if method == "dmf":
             hidden = tuple(config.get("dmf_mlp_dims", [1024, 512, 256]))
             tiers = int(config.get("tier_num", 10))
-            self.tiers = SimilarityTiers(tiers)
+            self.tiers = SimilarityTiers(tiers, interpolate=True)
             self.me = MultiLayerPerceptron(attention_dim, hidden, dropout, batch_norm=True)
             self.mc = MultiLayerPerceptron(tiers, hidden, dropout, batch_norm=True)
             self.alpha = float(config.get("alpha", 0.5))

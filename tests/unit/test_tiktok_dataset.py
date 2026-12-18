@@ -1,17 +1,50 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import torch
 
 from mmctr.core import ContractError
+from mmctr.data.datasets.arrays import load_manifest, save_manifest
 from mmctr.data.datasets.tiktok import TikTokLoader, prepare_tiktok
 from mmctr.models.common.registry import create_model
 
 
 class TikTokDatasetTests(unittest.TestCase):
+    def test_split_users_count_only_users_with_samples(self):
+        with tempfile.TemporaryDirectory(dir=".") as directory:
+            raw = Path(directory) / "raw"
+            output = Path(directory) / "processed"
+            raw.mkdir()
+            sequences = {
+                "train": {"0": [0, 1], "1": [], "8": []},
+                "val": {"0": [], "1": []},
+                "test": {"0": [2], "1": [0], "8": []},
+            }
+            for name, entries in sequences.items():
+                (raw / f"{name}.json").write_text(json.dumps(entries))
+            for name in ("text", "image", "audio"):
+                np.save(raw / f"{name}_feat.npy", np.arange(6, dtype=np.float32)[:, None])
+
+            manifest = prepare_tiktok(raw, output, negative_ratio=1)
+            self.assertEqual(manifest.id_offsets["item"], 10)
+            for name, stats in manifest.splits.items():
+                ids = np.load(output / "splits" / name / "user_ids.npy")
+                self.assertEqual(stats.users, len(np.unique(ids)))
+
+            path = output / "manifest.json"
+            counts = {
+                name: replace(stats, users=len(sequences[name]))
+                for name, stats in manifest.splits.items()
+            }
+            save_manifest(replace(manifest, splits=counts), path)
+            reused = prepare_tiktok(raw, output, negative_ratio=1)
+            self.assertEqual(reused, manifest)
+            self.assertEqual(load_manifest(path), manifest)
+
     def test_official_splits_use_causal_history_and_user_safe_negatives(self):
         with tempfile.TemporaryDirectory(dir=".") as directory:
             root = Path(directory)

@@ -65,6 +65,13 @@ class _PooledMultimodalModel(BaseSeqModel):
             self.history_feature_names, history_dimensions
         )
         self.embedding = FeatureEmbedding(int(data_config["id_feature_num"]) + 1, self.latent_dim)
+        context_names = tuple(name for name in data_config.get("user_features", ()) if name != "id")
+        self.context_dim = len(context_names) * self.projection_dim
+        self.context_projectors = (
+            self._make_projectors(context_names, data_config.get("user_features_dim", {}))
+            if context_names
+            else None
+        )
 
     def _make_projectors(
         self, names: Sequence[str], dimensions: Mapping[str, int]
@@ -126,9 +133,25 @@ class _PooledMultimodalModel(BaseSeqModel):
             encoded[name] = values
         return self.history_projectors(encoded, presence)
 
+    def prediction_features(self, batch: Batch, *features: torch.Tensor) -> torch.Tensor:
+        """Append configured user context to the fused prediction features."""
+        if self.context_projectors is not None:
+            values = {}
+            for name in self.context_projectors.feature_names:
+                if name in batch.user_features:
+                    values[name] = batch.user_features[name]
+                elif name in batch.context_features:
+                    values[name] = batch.context_features[name]
+                else:
+                    raise ContractError("user/context feature {!r} is missing".format(name))
+            presence = {name: feature_presence(value) for name, value in values.items()}
+            context = self.context_projectors(values, presence)
+            features = (*features, *context.values())
+        return torch.cat(features, dim=-1) if len(features) > 1 else features[0]
+
     def make_predictor(self, input_dim: int) -> Tuple[torch.nn.Module, torch.nn.Module]:
         hidden = MultiLayerPerceptron(
-            input_dim,
+            input_dim + self.context_dim,
             self.mlp_dims,
             self.dropout,
             batch_norm=self.batch_norm,

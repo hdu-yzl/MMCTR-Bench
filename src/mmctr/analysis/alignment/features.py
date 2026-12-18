@@ -1,8 +1,13 @@
 """Candidate-side representation interface; native encoders and frozen quantizers stay intact."""
 
 from typing import Mapping
+
 import torch
+import torch.nn.functional as F
+
 from mmctr.core import Batch, ContractError
+from mmctr.models.common.multimodal import _PooledMultimodalModel
+from mmctr.models.mm_models.mb import MB
 from mmctr.models.mm_models.psrq import MCCA
 from mmctr.models.mm_models.qarm import QARM
 
@@ -21,6 +26,18 @@ def alignment_features(model: torch.nn.Module, batch: Batch) -> Mapping[str, tor
             encoded[name] = model._embed_codes(name, codes[name]) * present.unsqueeze(-1)
             presence[name] = present
         return model.projectors(encoded, presence)
+    if isinstance(model, _PooledMultimodalModel):
+        features = model.project_target(batch)
+        item = model.embedding(batch.item_features["id"]).squeeze(1)
+        if isinstance(model, MB):
+            features["id"] = model.item_id_encoder(item)
+        else:
+            # The candidate ID occupies the last block of the joint ID projection.
+            projection = model.target_projectors["id"]
+            features["id"] = F.linear(
+                item, projection.weight[:, -model.latent_dim :], projection.bias
+            )
+        return features
     if hasattr(model, "project_target"):
         return model.project_target(batch)
     raise ContractError("alignment requires a multimodal model with an encoded content interface")

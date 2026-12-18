@@ -5,43 +5,60 @@ from typing import Mapping
 import torch
 
 from mmctr.core import Batch, ContractError, ModelOutput
+from mmctr.models.common.base import HistoryCapability
 from mmctr.models.common.layers import MultiLayerPerceptron
+from mmctr.models.common.multimodal import _PooledMultimodalModel, _build_fusion
 from mmctr.models.common.sequence import _SequenceMultimodalModel
 from .operators import SEQUENCE_FUSIONS, build_diagnostic_fusion
+from .sequence_adapters import projection
 
-FORCED_WRAPPER_MODELS = frozenset({"lmf", "mtfn"})
 
+class AdaptedTensorFusion(_PooledMultimodalModel):
+    """Keep the native candidate tensor fusion and encode history with DTA or DMF."""
 
-class AdaptedFusionWrapper(_SequenceMultimodalModel):
-    """Shared sequence backbone with configurable target and history fusion."""
-
-    def __init__(
-        self, model_name: str, method: str, model_config: Mapping, data_config: Mapping
-    ) -> None:
-        if model_name not in FORCED_WRAPPER_MODELS:
-            raise ContractError("shared fusion wrapper supports LMF and MTFN")
-        super().__init__(model_config, data_config)
-        self.study_model = model_name
-        self.fusion_method = method
-        self.structure_policy = "adapted_forced_shared_wrapper"
-        self.sequence_fusion = method in SEQUENCE_FUSIONS
-        self.target_fusion = build_diagnostic_fusion(
-            method, self.projection_dim, self.feature_names, model_config
+    def __init__(self, model_name, method, config, data):
+        super().__init__(config, data)
+        self.history_capability = HistoryCapability.SEQUENCE_TOKENS
+        self.structure_policy = "native_target_tensor_fusion_with_sequence_history"
+        self.target_fusion = _build_fusion(
+            model_name,
+            self.feature_names,
+            self.projection_dim,
+            rank=int(config.get("rank", 5 if model_name == "lmf" else 20)),
+            output_dim=int(config.get("fusion_dim", 16)),
         )
-        dimension = self.target_fusion.output_dim
-        if self.sequence_fusion:
-            self.fusion_projection = (
-                torch.nn.Linear(dimension, self.projection_dim)
-                if dimension != self.projection_dim
-                else torch.nn.Identity()
-            )
-            predictor_dim = self.projection_dim
-        else:
-            self.history_fusion = build_diagnostic_fusion(
-                method, self.projection_dim, self.feature_names, model_config
-            )
-            predictor_dim = dimension * 2
-        predictor_dim += self.projection_dim * len(self.user_feature_names)
+        self.names = tuple(n for n in self.feature_names if n in self.history_feature_names)
+        self.history_fusion = build_diagnostic_fusion(
+            method, self.projection_dim, self.names, config
+        )
+        width = self.target_fusion.output_dim
+        self.history_projection = projection(self.history_fusion.output_dim, width)
+        self.dnn, self.out_put = self.make_predictor(2 * width)
+
+    def forward_batch(self, batch: Batch) -> ModelOutput:
+        target = self.project_target(batch)
+        history = self.project_history(batch)
+        candidate = self.target_fusion(target).fused
+        sequence = self.history_fusion(
+            {n: target[n] for n in self.names},
+            {n: history[n] for n in self.names},
+            batch.history_mask,
+        )
+        interest = self.history_projection(sequence.fused)
+        interest = interest.masked_fill(~batch.history_mask.any(1, keepdim=True), 0)
+        logits = self.out_put(self.dnn(self.prediction_features(batch, candidate, interest)))
+        return ModelOutput(logits, auxiliary_losses=sequence.auxiliary_losses)
+
+
+class AdaptedDNNFusion(_SequenceMultimodalModel):
+    def __init__(self, method, config, data):
+        super().__init__(config, data)
+        self.structure_policy = "sequence_fusion_with_user_features"
+        self.target_fusion = build_diagnostic_fusion(
+            method, self.projection_dim, self.feature_names, config
+        )
+        self.fusion_projection = projection(self.target_fusion.output_dim, self.projection_dim)
+        predictor_dim = self.projection_dim * (1 + len(self.user_feature_names))
         self.dnn = MultiLayerPerceptron(
             predictor_dim, self.mlp_dims, self.dropout, batch_norm=self.batch_norm
         )
@@ -51,25 +68,10 @@ class AdaptedFusionWrapper(_SequenceMultimodalModel):
 
     def forward_batch(self, batch: Batch) -> ModelOutput:
         target, history = self.project_target(batch), self.project_history(batch)
-        if self.sequence_fusion:
-            fused = self.target_fusion(target, history, batch.history_mask)
-            values = [self.fusion_projection(fused.fused), self.project_user(batch)]
-            losses = dict(fused.auxiliary_losses)
-        else:
-            target_fused = self.target_fusion(target)
-            pooled = {
-                name: self.masked_pool(value, batch.history_mask) for name, value in history.items()
-            }
-            history_fused = self.history_fusion(pooled)
-            values = [target_fused.fused, history_fused.fused, self.project_user(batch)]
-            losses = {
-                "target_" + name: value for name, value in target_fused.auxiliary_losses.items()
-            }
-            losses.update(
-                {"history_" + name: value for name, value in history_fused.auxiliary_losses.items()}
-            )
+        fused = self.target_fusion(target, history, batch.history_mask)
+        values = [self.fusion_projection(fused.fused), self.project_user(batch)]
         logits = self.output(self.dnn(torch.cat(values, -1)))
-        return ModelOutput(logits, auxiliary_losses=losses)
+        return ModelOutput(logits, auxiliary_losses=fused.auxiliary_losses)
 
 
 class AdaptedSimilarityFusion(_SequenceMultimodalModel):
@@ -97,7 +99,7 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
         )
         fusion_dim = self.study_fusion.output_dim
         tier_count = int(model_config.get("tier_num", 10))
-        self.tiers = SimilarityTiers(tier_count)
+        self.tiers = SimilarityTiers(tier_count, interpolate=model_name == "dmf")
         user_dim = self.projection_dim * len(self.user_feature_names)
         if model_name == "dmf":
             self.alpha = float(model_config.get("alpha", 0.5))
@@ -119,6 +121,7 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
                     attention_dim,
                     int(model_config.get("num_buckets", 35)),
                     self.dropout,
+                    interpolate=True,
                 )
                 self.enhanced_mlp = MultiLayerPerceptron(
                     attention_dim, self.mlp_dims, self.dropout, batch_norm=self.batch_norm
@@ -182,18 +185,15 @@ class AdaptedSimilarityFusion(_SequenceMultimodalModel):
                 ],
                 1,
             )
-            local_sim = torch.nn.functional.cosine_similarity(
+            similarities = torch.nn.functional.cosine_similarity(
                 target_fused.unsqueeze(1), history_fused, dim=-1
             )
             if self.study_model == "dmf":
                 interest = self.enhanced_mlp(
-                    self.attention(target["id"], history["id"], local_sim, batch.history_mask)
+                    self.attention(target["id"], history["id"], similarities, batch.history_mask)
                 )
-                # Adapted fusion study fixes the center branch to concatenation.
-                similarities = self._similarity(target, history, self.non_id)
             else:
                 interest = self.attention(history_fused, batch.history_mask, target_fused)
-                similarities = local_sim
         tiers = self.tiers(similarities, batch.history_mask)
         if self.study_model == "dmf":
             interest = self.alpha * interest + (1 - self.alpha) * self.center_mlp(tiers)
@@ -323,8 +323,10 @@ def build_fusion_study_model(
             model_name, model_config, data_config, quantization_artifact_dir
         )
         return AdaptedQuantizedFusion(backbone, method, model_config)
-    if model_name in FORCED_WRAPPER_MODELS:
-        return AdaptedFusionWrapper(model_name, method, model_config, data_config)
+    if model_name in {"lmf", "mtfn"} and method in SEQUENCE_FUSIONS:
+        return AdaptedTensorFusion(model_name, method, model_config, data_config)
+    if model_name in {"dnn_mm", "dnn_mm_seq"} and method in SEQUENCE_FUSIONS:
+        return AdaptedDNNFusion(method, model_config, data_config)
     if model_name in {"dmf", "make"}:
         return AdaptedSimilarityFusion(model_name, method, model_config, data_config)
     if model_name in {"naml", "em3"}:

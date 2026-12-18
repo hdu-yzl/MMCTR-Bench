@@ -2,8 +2,6 @@
 
 from typing import Mapping
 
-import torch
-
 from mmctr.core import Batch, ModelOutput
 from mmctr.models.common.multimodal import _PooledMultimodalModel, _build_fusion
 
@@ -38,7 +36,8 @@ class DNN_mm(_PooledMultimodalModel):
             for name, values in self.project_history(batch).items()
         }
         history = self.history_fusion(pooled).fused
-        return ModelOutput(self.out_put(self.dnn(torch.cat([target, history], dim=-1))))
+        features = self.prediction_features(batch, target, history)
+        return ModelOutput(self.out_put(self.dnn(features)))
 
 
 __all__ = ["DNN_mm"]

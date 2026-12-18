@@ -230,16 +230,8 @@ class MB(_PooledMultimodalModel):
             dim=-1,
             keepdim=True,
         )
-        predictor_input = torch.cat(
-            [
-                pair_id,
-                user_id,
-                item_id,
-                fused_modal,
-                history_fusion,
-                user_id * fused_modal,
-            ],
-            dim=-1,
+        predictor_input = self.prediction_features(
+            batch, pair_id, user_id, item_id, fused_modal, history_fusion, user_id * fused_modal
         )
         logits = self.output(self.dnn(predictor_input)) + id_score
         logits = logits + sum(modal_scores.values(), id_score.new_zeros(()))

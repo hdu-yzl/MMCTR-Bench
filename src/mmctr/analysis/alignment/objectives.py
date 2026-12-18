@@ -96,7 +96,7 @@ class AlignmentObjective(torch.nn.Module):
         for name in self.non_id:
             other = features[name]
             if self.method == "kl":
-                # Evaluate symmetric KL from log-probabilities in both directions.
+                # KL(ID || modality)
                 log_anchor = F.log_softmax(anchor, dim=-1)
                 log_other = F.log_softmax(other, dim=-1)
                 loss = (log_anchor.exp() * (log_anchor - log_other)).sum(-1).mean()
@@ -109,11 +109,16 @@ class AlignmentObjective(torch.nn.Module):
             elif self.method == "mmd":
                 loss = self.mmd(anchor, other)
             else:
-                with frozen_parameters(self.discriminators[name]):
-                    prediction = self.discriminators[name](other)
-                    loss = F.binary_cross_entropy_with_logits(
-                        prediction, torch.ones_like(prediction)
-                    )
+                discriminator = self.discriminators[name]
+                with frozen_parameters(discriminator):
+                    id_logits = discriminator(anchor)
+                    content_logits = discriminator(other)
+                    loss = (
+                        F.binary_cross_entropy_with_logits(id_logits, torch.zeros_like(id_logits))
+                        + F.binary_cross_entropy_with_logits(
+                            content_logits, torch.ones_like(content_logits)
+                        )
+                    ) / 2
             losses.append(loss)
         return self.weight * torch.stack(losses).mean()
 

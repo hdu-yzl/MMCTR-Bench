@@ -159,7 +159,7 @@ class SimCEN(_PooledMultimodalModel):
             ),
         )
         self.out_put = MultiLayerPerceptron(
-            hidden_dims[-1],
+            hidden_dims[-1] + self.context_dim,
             [1],
             self.dropout,
             batch_norm=self.batch_norm,
@@ -202,7 +202,7 @@ class SimCEN(_PooledMultimodalModel):
         prediction = fused.fused
         if self.sequence_fusion is not None:
             prediction = self.sequence_fusion(prediction, target, sequence, batch.history_mask)
-        logits = self.out_put(prediction)
+        logits = self.out_put(self.prediction_features(batch, prediction))
         auxiliary = self.auxiliary_weight * self._contrastive_loss(ego, view1, view2)
         return ModelOutput(
             logits,

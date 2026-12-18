@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Dict, List, Mapping, Sequence, Set, Tuple
 
@@ -102,6 +103,10 @@ def _full_positive_items(
     return result
 
 
+def _active_user_count(sequences: Mapping[int, Tuple[int, ...]]) -> int:
+    return sum(bool(items) for items in sequences.values())
+
+
 def _left_padded_history(
     history: Sequence[int], sequence_length: int, item_id_offset: int
 ) -> np.ndarray:
@@ -175,10 +180,8 @@ def _write_splits(
         sample_count = positive_count * (negative_ratio + 1)
         arrays = _allocate_split(output / split_name, sample_count, sequence_length)
         position = 0
-        split_users = set()
         split_items: Set[int] = set()
         for user_id in sorted(splits[split_name]):
-            split_users.add(user_id)
             history = histories.setdefault(user_id, [])
             for positive_item in splits[split_name][user_id]:
                 # Snapshot the prefix history before adding the current positive item.
@@ -210,7 +213,7 @@ def _write_splits(
         statistics[split_name] = SplitStatistics(
             samples=sample_count,
             positives=positive_count,
-            users=len(split_users),
+            users=_active_user_count(splits[split_name]),
             items=len(split_items),
             sha256=aggregate_file_digest(files),
         )
@@ -245,6 +248,7 @@ def prepare_tiktok(
         "negative_ratio": int(negative_ratio),
         "split_protocol": "official-split-causal-prefix-negative",
     }
+    splits = {name: _load_sequences(sources["{}.json".format(name)]) for name in SPLIT_NAMES}
     manifest = existing_dataset(output_dir, "tiktok")
     if manifest is not None:
         if (
@@ -254,9 +258,18 @@ def prepare_tiktok(
         ):
             raise ContractError("existing TikTok output was built from different inputs")
         check_named_arrays(output_dir, manifest)
+        updated_splits = {
+            name: replace(manifest.splits[name], users=_active_user_count(splits[name]))
+            for name in SPLIT_NAMES
+        }
+        if updated_splits != manifest.splits:
+            manifest = replace(manifest, splits=updated_splits)
+            with tempfile.TemporaryDirectory(dir=output_dir) as temporary:
+                path = Path(temporary) / "manifest.json"
+                save_manifest(manifest, path)
+                path.replace(output_dir / "manifest.json")
         return manifest
 
-    splits = {name: _load_sequences(sources["{}.json".format(name)]) for name in SPLIT_NAMES}
     user_ids = set().union(*(set(values) for values in splits.values()))
     if not user_ids:
         raise ContractError("TikTok split files contain no users")

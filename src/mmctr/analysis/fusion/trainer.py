@@ -186,20 +186,13 @@ def attach(trainer, setting):
 
         # Construct the model-specific fusion adapter and its optimizer.
         config = {**trainer.model_config, **operator_config}
-        if name in ("dnn_mm", "dnn_mm_seq"):
-            from .adapters import AdaptedFusionWrapper
-
-            result = AdaptedFusionWrapper(
-                "lmf", method, config, trainer.data_config[trainer.dataset_name]
-            )
-        else:
-            result = build_fusion_study_model(
-                name,
-                method,
-                config,
-                trainer.data_config[trainer.dataset_name],
-                trainer.train_config["quantization_artifact_dir"],
-            )
+        result = build_fusion_study_model(
+            name,
+            method,
+            config,
+            trainer.data_config[trainer.dataset_name],
+            trainer.train_config["quantization_artifact_dir"],
+        )
         detail = {
             "structure_policy": getattr(result, "structure_policy", "adapted_backbone"),
             "pure_fusion_ablation": False,

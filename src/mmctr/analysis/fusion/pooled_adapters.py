@@ -50,8 +50,8 @@ class AdaptedMBFusion(MB):
             -1, keepdim=True
         )
         scores = [self._modal_score(raw_user, modal_values, n) for n in self.modal_names]
-        inputs = torch.cat(
-            [pair_id, user_id, item_id, target_vector, history_vector, user_id * target_vector], -1
+        inputs = self.prediction_features(
+            batch, pair_id, user_id, item_id, target_vector, history_vector, user_id * target_vector
         )
         logits = self.output(self.dnn(inputs)) + id_score + sum(scores, id_score.new_zeros(()))
         losses["mb_modality_balance"] = (
@@ -111,7 +111,8 @@ class AdaptedPAMDFusion(PAMD):
             fused = self.history_fusion(pairs)
         auxiliary = auxiliary + fused.total_auxiliary_loss()
         history_vector = self.history_projection(fused.fused)
-        logits = self.output(self.dnn(torch.cat([target_vector, history_vector], -1)))
+        features = self.prediction_features(batch, target_vector, history_vector)
+        logits = self.output(self.dnn(features))
         return ModelOutput(
             logits,
             auxiliary_losses={"pamd_disentanglement_and_fusion": self.auxiliary_weight * auxiliary},

@@ -159,7 +159,8 @@ class PAMD(_PooledMultimodalModel):
             history,
             history["id"],
         )
-        logits = self.output(self.dnn(torch.cat([target_fusion, history_fusion], dim=-1)))
+        features = self.prediction_features(batch, target_fusion, history_fusion)
+        logits = self.output(self.dnn(features))
         return ModelOutput(
             logits,
             auxiliary_losses={

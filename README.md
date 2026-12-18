@@ -65,7 +65,7 @@ python -m mmctr.cli list-datasets
 <!-- MAIN_TABLE_SNAPSHOT_START -->
 ## Reference results
 
-Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029 (`ddof=1`, 419 runs).
+Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029.
 Individual runs may vary with the seed and environment.
 
 <details>
