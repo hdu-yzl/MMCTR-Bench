@@ -18,6 +18,7 @@ from mmctr.data.datasets.arrays import existing_dataset, publish_dataset, sha256
 from mmctr.data.manifest import DatasetManifest
 
 from .canonical import (
+    CONTEXT_FIELDS,
     _aggregate_digest,
     _atomic_json,
     _check_layout,
@@ -32,16 +33,11 @@ from .encoders import (
 )
 from .history import ClickHistory
 from .raw import TRAIN_CUTOFF, VALIDATION_CUTOFF, iter_raw_events
-from .schema import ANTM2C_FIELDS, FeatureOwner
+from .schema import ANTM2C_FIELDS
 
 logger = logging.getLogger(__name__)
 SPLITS = ("train", "val", "test")
 INDEX_FILES = ("items.json", "history.npy", *(split + ".jsonl" for split in SPLITS))
-CONTEXT = {
-    name: field.encoded_name
-    for name, field in ANTM2C_FIELDS.items()
-    if field.owner == FeatureOwner.INTERACTION_CONTEXT
-}
 HISTORY_LENGTH = 5
 TEXT_DIM = ANTM2C_FIELDS["item_title"].encoded_dim
 IMAGE_DIM = ANTM2C_FIELDS["image"].encoded_dim
@@ -71,7 +67,7 @@ def _index_events(parts: Sequence[Path], work: Path) -> Dict[str, Any]:
     titles: Dict[str, str] = {}
     keys = array("q")
     counts = dict.fromkeys(SPLITS, 0)
-    missing = dict.fromkeys(CONTEXT.values(), 0)
+    missing = dict.fromkeys(CONTEXT_FIELDS.values(), 0)
     with ExitStack() as stack:
         files = {
             split: stack.enter_context((work / (split + ".jsonl")).open("w", encoding="utf-8"))
@@ -93,7 +89,7 @@ def _index_events(parts: Sequence[Path], work: Path) -> Dict[str, Any]:
                 timestamp = event.timestamp.isoformat(sep=" ")
                 seconds = int((event.timestamp - TRAIN_CUTOFF).total_seconds())
                 context = {}
-                for field, name in CONTEXT.items():
+                for field, name in CONTEXT_FIELDS.items():
                     value = timestamp if field == "log_time" else event.fields[field].strip()
                     context[name] = value
                     missing[name] += int(not value)
@@ -231,7 +227,7 @@ def _interaction_arrays(
     arrays["labels"] = np.asarray([row["labels"] for row in rows], dtype=np.float32)
     arrays["domain"] = np.asarray([row["domain"] for row in rows], dtype=np.float32)[:, None]
     arrays["history_item_index"] = histories[[row["index"] for row in rows]].astype(np.int64)
-    for name in CONTEXT.values():
+    for name in CONTEXT_FIELDS.values():
         arrays[name] = _text_features([row[name] for row in rows], bert, batch_size)
     return arrays
 
@@ -274,7 +270,7 @@ def _encode_split(
                 arrays = _interaction_arrays(
                     [json.loads(line) for line in lines], histories, bert, batch_size
                 )
-                shard = _write_shard(stage, split, number, arrays, checkpoint=True)
+                shard = _write_shard(stage, split, number, arrays)
             shards.append(shard)
     if split == "train":
         random.shuffle(shards)

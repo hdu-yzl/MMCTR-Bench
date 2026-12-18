@@ -47,14 +47,9 @@ Desktop.ini
 .env.*
 !.env.example
 
-# Private and generated datasets; publish only the current public manifests
+# Raw and processed datasets
 data/raw/
-data/processed/**
-!data/processed/*/
-!data/processed/antm2c/manifest.json
-!data/processed/ebnerd/manifest.json
-!data/processed/microlens/manifest.json
-!data/processed/tiktok/manifest.json
+data/processed/
 
 # Experiment, tuning, log, checkpoint, and generated report output
 outputs/**

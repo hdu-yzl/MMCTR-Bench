@@ -2,8 +2,8 @@
 
 After [environment setup](../README.md#requirements), arrange the downloaded
 files to match the directory tree for your dataset. Rename files or folders
-as needed. Run the command below each tree from the repository root to write
-training arrays and a manifest to `data/processed/<dataset>/`.
+as needed. Run your dataset's command from the repository root to generate
+the training arrays and `manifest.json` locally in `data/processed/<dataset>/`.
 
 All four commands accept `--raw-dir`, `--output-dir` and `--seed`. Use `--help`
 to see dataset-specific options.

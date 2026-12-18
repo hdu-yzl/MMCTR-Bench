@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import json
 import tarfile
@@ -87,6 +88,7 @@ def test_cli_defaults_prepare_training_arrays(raw, tmp_path, monkeypatch, capsys
     raw.rename(tmp_path / "data/raw/antm2c")
     assert main([]) == 0
     manifest = verify_canonical_dataset(tmp_path / "data/processed/antm2c")
+    assert manifest.metadata["source"] == "raw"
     assert json.loads(capsys.readouterr().out)["fingerprint"] == manifest.fingerprint
 
 
@@ -169,6 +171,36 @@ def test_raw_preparation_feeds_registered_loader_and_reuses_output(raw, tmp_path
     (raw / "bert/config.json").write_text('{"changed":true}')
     with pytest.raises(ContractError, match="different"):
         preprocessing.prepare_antm2c(raw, output, batch_size=2, shard_size=2)
+
+
+def test_manifest_detects_item_changes_even_if_layout_matches(raw, tmp_path):
+    output = tmp_path / "out"
+    preprocessing.prepare_antm2c(raw, output)
+    path = output / "items/features/text.npy"
+    text = np.load(path)
+    text[1, 0] += 1
+    np.save(path, text)
+    layout_path = output / "layout.json"
+    layout = json.loads(layout_path.read_text())
+    layout["item_features"]["text"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    layout_path.write_text(json.dumps(layout))
+    with pytest.raises(ContractError, match="item feature hash"):
+        verify_canonical_dataset(output)
+
+
+def test_damaged_and_missing_labels_are_rejected(raw, tmp_path):
+    output = tmp_path / "out"
+    preprocessing.prepare_antm2c(raw, output)
+    path = output / "splits/train/shard-000000/labels.npy"
+    labels = np.load(path)
+    labels[0] = 1 - labels[0]
+    np.save(path, labels)
+    with pytest.raises(ContractError, match="shard hash mismatch"):
+        verify_canonical_dataset(output)
+
+    path.unlink()
+    with pytest.raises(ContractError, match="labels.npy"):
+        preprocessing.prepare_antm2c(raw, output)
 
 
 def test_interrupted_encode_resumes_from_completed_shard(raw, tmp_path, monkeypatch):

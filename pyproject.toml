@@ -36,13 +36,9 @@ training = [
 ci = [
     "Pillow>=9,<11",
     "pyarrow>=8,<18",
-    "tensorflow>=2.12.1,<2.13",
 ]
 data = [
     "pyarrow>=8,<18",
-]
-tfrecord = [
-    "tensorflow>=2.12.1,<2.13",
 ]
 multimodal = [
     "Pillow>=9,<11",
@@ -103,8 +99,6 @@ module = [
     "PIL.*",
     "pyarrow",
     "pyarrow.*",
-    "tensorflow",
-    "tensorflow.*",
     "transformers",
     "transformers.*",
 ]

@@ -1,49 +1,29 @@
-"""Restartable full AntM2C conversion and sharded canonical loader."""
+"""Write, verify and load AntM2C training shards."""
 
-import argparse
 import hashlib
 import json
 import os
 import shutil
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterator, Mapping, Set
 
 import numpy as np
 import torch
 
 from mmctr.core import Batch, ContractError
-from mmctr.data.datasets.arrays import (
-    existing_dataset,
-    load_manifest,
-    publish_dataset,
-    save_manifest,
-    sha256_file,
-)
+from mmctr.data.datasets.arrays import load_manifest, save_manifest, sha256_file
 from mmctr.data.manifest import DatasetManifest, SplitStatistics
 
-from .tfrecord_layout import AntM2CTFRecordLayout, discover_tfrecords
+from .schema import ANTM2C_FIELDS, FeatureOwner
 
 
 CANONICAL_SCHEMA_VERSION = 1
 CANONICAL_STORAGE_FORMAT = "sharded-named-npy"
-CONTEXT_INDICES = {
-    "service_text": 0,
-    "query_text": 1,
-    "bill_text": 2,
-    "entity_text": 3,
-    "time_context": 5,
+CONTEXT_FIELDS = {
+    name: field.encoded_name
+    for name, field in ANTM2C_FIELDS.items()
+    if field.owner == FeatureOwner.INTERACTION_CONTEXT
 }
-
-
-@dataclass(frozen=True)
-class CanonicalConversionStatus:
-    """Conversion progress including completion state, output path and processed counts."""
-
-    complete: bool
-    output_dir: Path
-    processed_source_files: int
-    manifest: Optional[DatasetManifest] = None
 
 
 def _atomic_json(path: Path, values: Mapping[str, Any]) -> None:
@@ -55,154 +35,11 @@ def _atomic_json(path: Path, values: Mapping[str, Any]) -> None:
     os.replace(str(temporary), str(path))
 
 
-def _source_identity(
-    source_dir: Path, records: Mapping[str, Sequence[Path]]
-) -> Tuple[str, Mapping[str, Any]]:
-    item_files = {name: source_dir / name for name in ("text_feature.npy", "image_feature.npy")}
-    if any(not path.is_file() for path in item_files.values()):
-        raise ContractError("AntM2C item feature stores are missing")
-    payload: Dict[str, Any] = {
-        "record_files": {
-            "{}:{}".format(split, path.name): {
-                "size": path.stat().st_size,
-                "mtime_ns": path.stat().st_mtime_ns,
-            }
-            for split, paths in records.items()
-            for path in paths
-        },
-        "item_sha256": {name: sha256_file(path) for name, path in item_files.items()},
-    }
-    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest(), payload
-
-
-def _new_state(
-    source_fingerprint: str,
-    source_identity: Mapping[str, Any],
-    layout: AntM2CTFRecordLayout,
-    shard_size: int,
-    read_batch_size: int,
-) -> Dict[str, Any]:
-    return {
-        "schema_version": CANONICAL_SCHEMA_VERSION,
-        "storage_format": CANONICAL_STORAGE_FORMAT,
-        "source_fingerprint": source_fingerprint,
-        "source_identity": source_identity,
-        "layout": layout.to_dict(),
-        "conflict_policy": "shared-item-store-wins",
-        "shard_size": shard_size,
-        "read_batch_size": read_batch_size,
-        "files": {},
-        "shards": {"train": [], "val": [], "test": []},
-    }
-
-
-def _validate_resume_state(
-    state: Mapping[str, Any],
-    source_fingerprint: str,
-    layout: AntM2CTFRecordLayout,
-    shard_size: int,
-    read_batch_size: int,
-) -> None:
-    expected = (
-        CANONICAL_SCHEMA_VERSION,
-        CANONICAL_STORAGE_FORMAT,
-        source_fingerprint,
-        layout.to_dict(),
-        "shared-item-store-wins",
-        shard_size,
-        read_batch_size,
-    )
-    actual = (
-        state.get("schema_version"),
-        state.get("storage_format"),
-        state.get("source_fingerprint"),
-        state.get("layout"),
-        state.get("conflict_policy"),
-        state.get("shard_size"),
-        state.get("read_batch_size"),
-    )
-    if actual != expected:
-        raise ContractError("incomplete AntM2C conversion used different inputs or options")
-
-
-def _copy_item_store(source_dir: Path, stage: Path) -> None:
-    feature_dir = stage / "items" / "features"
-    feature_dir.mkdir(parents=True, exist_ok=True)
-    for source_name, target_name in (
-        ("text_feature.npy", "text.npy"),
-        ("image_feature.npy", "image.npy"),
-    ):
-        source = source_dir / source_name
-        target = feature_dir / target_name
-        if target.is_file() and sha256_file(target) == sha256_file(source):
-            continue
-        temporary = target.with_suffix(target.suffix + ".tmp")
-        shutil.copyfile(str(source), str(temporary))
-        os.replace(str(temporary), str(target))
-
-
-def _feature_description(layout: AntM2CTFRecordLayout) -> Mapping[str, Any]:
-    import tensorflow as tf
-
-    return {
-        "text_features": tf.io.FixedLenFeature([layout.text_dimension * 6], tf.float32),
-        "image_features": tf.io.FixedLenFeature([layout.image_dimension], tf.float32),
-        "id_feature": tf.io.FixedLenFeature([2], tf.int64),
-        "label": tf.io.FixedLenFeature([1], tf.float32),
-        "domain": tf.io.FixedLenFeature([1], tf.float32),
-        "user_seq": tf.io.FixedLenFeature([layout.sequence_length], tf.int64),
-    }
-
-
-def _item_rows(values: np.ndarray, row_count: int, minimum_item_id: int) -> np.ndarray:
-    ids = np.asarray(values, dtype=np.int64)
-    rows = np.where(ids == 0, 0, ids - int(minimum_item_id) + 1)
-    if bool((rows < 0).any()) or bool((rows >= row_count).any()):
-        raise ContractError("AntM2C record references an item outside the feature store")
-    return rows
-
-
-def _parse_records(
-    raw_records: Sequence[bytes], layout: AntM2CTFRecordLayout
-) -> Mapping[str, np.ndarray]:
-    import tensorflow as tf
-
-    parsed = tf.io.parse_example(tf.constant(raw_records), _feature_description(layout))
-    return {name: value.numpy() for name, value in parsed.items()}
-
-
-def _empty_buffer() -> Dict[str, List[np.ndarray]]:
-    names = (
-        "event_id",
-        "user_index",
-        "item_index",
-        "history_item_index",
-        "labels",
-        "domain",
-    ) + tuple(CONTEXT_INDICES)
-    return {name: [] for name in names}
-
-
-def _buffer_arrays(buffer: Mapping[str, List[np.ndarray]]) -> Mapping[str, np.ndarray]:
-    return {
-        "event_id": np.asarray(buffer["event_id"], dtype=np.int64),
-        "user_index": np.asarray(buffer["user_index"], dtype=np.int64),
-        "item_index": np.asarray(buffer["item_index"], dtype=np.int64),
-        "history_item_index": np.asarray(buffer["history_item_index"], dtype=np.int64),
-        "labels": np.asarray(buffer["labels"], dtype=np.float32),
-        "domain": np.asarray(buffer["domain"], dtype=np.float32).reshape(-1, 1),
-        **{name: np.asarray(buffer[name], dtype=np.float32) for name in CONTEXT_INDICES},
-    }
-
-
 def _write_shard(
     stage: Path,
     split: str,
     shard_index: int,
     arrays: Mapping[str, np.ndarray],
-    *,
-    checkpoint: bool = False,
 ) -> Mapping[str, Any]:
     """Write and hash all arrays in a shard, then publish its directory atomically."""
 
@@ -228,172 +65,14 @@ def _write_shard(
         "samples": int(arrays["labels"].shape[0]),
         "files": files,
     }
-    if checkpoint:
-        _atomic_json(temporary / "shard.json", details)
+    _atomic_json(temporary / "shard.json", details)
     os.replace(str(temporary), str(target))
     return details
-
-
-def _logical_record_digest_update(digest: Any, serialized: bytes) -> None:
-    digest.update(len(serialized).to_bytes(8, byteorder="little"))
-    digest.update(serialized)
-
-
-def _process_source_file(
-    path: Path,
-    split: str,
-    source_index: int,
-    stage: Path,
-    state: Dict[str, Any],
-    text_store: np.ndarray,
-    image_store: np.ndarray,
-    layout: AntM2CTFRecordLayout,
-    shard_size: int,
-    read_batch_size: int,
-    state_path: Path,
-) -> None:
-    try:
-        import tensorflow as tf
-    except ModuleNotFoundError as error:
-        if error.name != "tensorflow":
-            raise
-        raise ContractError("TFRecord import requires the optional 'tfrecord' extra") from error
-
-    key = "{}:{}".format(split, path.name)
-    file_state = state["files"].setdefault(
-        key,
-        {
-            "split": split,
-            "name": path.name,
-            "source_index": source_index,
-            "scanned_rows": 0,
-            "accepted_rows": 0,
-            "title_store_conflicts": 0,
-            "image_store_conflicts": 0,
-            "complete": False,
-            "source_record_sha256": None,
-        },
-    )
-    if file_state["complete"]:
-        return
-    resume_rows = int(file_state["scanned_rows"])
-    scanned = resume_rows
-    accepted = int(file_state["accepted_rows"])
-    title_conflicts = int(file_state["title_store_conflicts"])
-    image_conflicts = int(file_state["image_store_conflicts"])
-    buffer = _empty_buffer()
-    digest = hashlib.sha256()
-    raw_cursor = 0
-    raw_dataset = tf.data.TFRecordDataset([str(path)]).batch(read_batch_size)
-    for raw_batch in raw_dataset:
-        serialized_batch = [bytes(value) for value in raw_batch.numpy().tolist()]
-        batch_start = raw_cursor
-        raw_cursor += len(serialized_batch)
-        for serialized in serialized_batch:
-            _logical_record_digest_update(digest, serialized)
-        if batch_start + len(serialized_batch) <= resume_rows:
-            continue
-        start_offset = max(0, resume_rows - batch_start)
-        active_records = serialized_batch[start_offset:]
-        parsed = _parse_records(active_records, layout)
-        packed_text = parsed["text_features"].reshape(-1, 6, layout.text_dimension)
-        identifiers = parsed["id_feature"]
-        history_ids = parsed["user_seq"]
-        item_rows = _item_rows(identifiers[:, 1], len(text_store), layout.minimum_item_id)
-        history_rows = _item_rows(history_ids, len(text_store), layout.minimum_item_id)
-        title_match = np.all(
-            np.isclose(packed_text[:, 4], text_store[item_rows], rtol=0.0, atol=1e-6),
-            axis=1,
-        )
-        image_match = np.all(
-            np.isclose(parsed["image_features"], image_store[item_rows], rtol=0.0, atol=1e-6),
-            axis=1,
-        )
-        for local_index in range(len(active_records)):
-            source_row = batch_start + start_offset + local_index
-            scanned = source_row + 1
-            if not bool(title_match[local_index]):
-                title_conflicts += 1
-            if not bool(image_match[local_index]):
-                image_conflicts += 1
-            buffer["event_id"].append(np.asarray([source_index, source_row]))
-            buffer["user_index"].append(identifiers[local_index, 0])
-            buffer["item_index"].append(item_rows[local_index])
-            buffer["history_item_index"].append(history_rows[local_index])
-            buffer["labels"].append(parsed["label"][local_index, 0])
-            buffer["domain"].append(parsed["domain"][local_index, 0])
-            for name, packed_index in CONTEXT_INDICES.items():
-                buffer[name].append(packed_text[local_index, packed_index])
-            accepted += 1
-            if len(buffer["labels"]) == shard_size:
-                shard = _write_shard(
-                    stage,
-                    split,
-                    len(state["shards"][split]),
-                    _buffer_arrays(buffer),
-                )
-                state["shards"][split].append(shard)
-                buffer = _empty_buffer()
-                file_state.update(
-                    {
-                        "scanned_rows": scanned,
-                        "accepted_rows": accepted,
-                        "title_store_conflicts": title_conflicts,
-                        "image_store_conflicts": image_conflicts,
-                    }
-                )
-                _atomic_json(state_path, state)
-    if buffer["labels"]:
-        shard = _write_shard(
-            stage,
-            split,
-            len(state["shards"][split]),
-            _buffer_arrays(buffer),
-        )
-        state["shards"][split].append(shard)
-    file_state.update(
-        {
-            "scanned_rows": scanned,
-            "accepted_rows": accepted,
-            "title_store_conflicts": title_conflicts,
-            "image_store_conflicts": image_conflicts,
-            "complete": True,
-            "source_record_sha256": digest.hexdigest(),
-        }
-    )
-    _atomic_json(state_path, state)
 
 
 def _aggregate_digest(values: Any) -> str:
     payload = json.dumps(values, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
-
-
-def _tfrecord_metadata(state: Mapping[str, Any]) -> Dict[str, Any]:
-    title_conflicts = {
-        split: sum(
-            int(file_state["title_store_conflicts"])
-            for file_state in state["files"].values()
-            if file_state["split"] == split
-        )
-        for split in ("train", "val", "test")
-    }
-    image_conflicts = {
-        split: sum(
-            int(file_state["image_store_conflicts"])
-            for file_state in state["files"].values()
-            if file_state["split"] == split
-        )
-        for split in ("train", "val", "test")
-    }
-    return {
-        "event_id": "[source_file_index, source_row] within each split",
-        "source_record_sha256": {
-            key: value["source_record_sha256"] for key, value in state["files"].items()
-        },
-        "title_store_conflicts": title_conflicts,
-        "image_store_conflicts": image_conflicts,
-    }
 
 
 def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest:
@@ -443,7 +122,7 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
             "id": 1,
             "text": int(layout["text_dimension"]),
             "image": int(layout["image_dimension"]),
-            **{name: int(layout["text_dimension"]) for name in CONTEXT_INDICES},
+            **{name: int(layout["text_dimension"]) for name in CONTEXT_FIELDS.values()},
             "domain": 1,
         },
         splits=split_statistics,
@@ -453,7 +132,7 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
             "output_shard_sha256": _aggregate_digest(state["shards"]),
             "item_feature_sha256": item_feature_sha256,
             "domain_counts": domains,
-            "context_features": list(CONTEXT_INDICES),
+            "context_features": list(CONTEXT_FIELDS.values()),
         },
     )
     save_manifest(manifest, stage / "manifest.json")
@@ -475,90 +154,6 @@ def _finalize_manifest(stage: Path, state: Mapping[str, Any]) -> DatasetManifest
     _atomic_json(stage / "layout.json", layout_payload)
     _atomic_json(stage / "conversion_audit.json", state)
     return manifest
-
-
-def convert_tfrecords(
-    source_dir: Path,
-    output_dir: Path,
-    shard_size: int = 8_192,
-    read_batch_size: int = 256,
-    layout: AntM2CTFRecordLayout = AntM2CTFRecordLayout(),
-    max_source_files: Optional[int] = None,
-) -> CanonicalConversionStatus:
-    """Convert split TFRecords into named arrays with resumable shard writes."""
-
-    for name, value in (("shard_size", shard_size), ("read_batch_size", read_batch_size)):
-        if isinstance(value, bool) or int(value) <= 0:
-            raise ContractError("{} must be a positive integer".format(name))
-    if max_source_files is not None and (
-        isinstance(max_source_files, bool) or int(max_source_files) <= 0
-    ):
-        raise ContractError("max_source_files must be a positive integer")
-    source_dir = Path(source_dir)
-    output_dir = Path(output_dir)
-    records = discover_tfrecords(source_dir)
-    source_fingerprint, source_identity = _source_identity(source_dir, records)
-    manifest = existing_dataset(output_dir, "antm2c")
-    if manifest is not None:
-        if manifest.source_fingerprint != source_fingerprint:
-            raise ContractError("existing AntM2C canonical dataset has a different source")
-        _check_layout(output_dir, manifest, verify_contents=False)
-        return CanonicalConversionStatus(True, output_dir, 0, manifest)
-
-    # Write resumable shards in the incomplete sibling directory, then rename on completion.
-    stage = output_dir.with_name(output_dir.name + ".incomplete")
-    stage.mkdir(parents=True, exist_ok=True)
-    state_path = stage / "conversion_state.json"
-    if state_path.is_file():
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-        _validate_resume_state(
-            state, source_fingerprint, layout, int(shard_size), int(read_batch_size)
-        )
-    else:
-        state = _new_state(
-            source_fingerprint,
-            source_identity,
-            layout,
-            int(shard_size),
-            int(read_batch_size),
-        )
-        _atomic_json(state_path, state)
-    _copy_item_store(source_dir, stage)
-    text_store = np.load(stage / "items" / "features" / "text.npy", mmap_mode="r")
-    image_store = np.load(stage / "items" / "features" / "image.npy", mmap_mode="r")
-    if text_store.shape != (image_store.shape[0], layout.text_dimension):
-        raise ContractError("AntM2C text store has an invalid shape")
-    if image_store.ndim != 2 or image_store.shape[1] != layout.image_dimension:
-        raise ContractError("AntM2C image store has an invalid shape")
-
-    processed = 0
-    for split in ("train", "val", "test"):
-        for source_index, path in enumerate(records[split]):
-            key = "{}:{}".format(split, path.name)
-            if state["files"].get(key, {}).get("complete"):
-                continue
-            if max_source_files is not None and processed >= int(max_source_files):
-                return CanonicalConversionStatus(False, output_dir, processed)
-            _process_source_file(
-                path,
-                split,
-                source_index,
-                stage,
-                state,
-                text_store,
-                image_store,
-                layout,
-                int(shard_size),
-                int(read_batch_size),
-                state_path,
-            )
-            processed += 1
-
-    state["source_metadata"] = _tfrecord_metadata(state)
-    manifest = _finalize_manifest(stage, state)
-    publish_dataset(stage, output_dir)
-    (output_dir / state_path.name).unlink()
-    return CanonicalConversionStatus(True, output_dir, processed, manifest)
 
 
 def verify_canonical_dataset(input_dir: Path) -> DatasetManifest:
@@ -625,7 +220,7 @@ def _check_layout(root: Path, manifest: DatasetManifest, *, verify_contents: boo
 
 
 class AntM2CCanonicalLoader:
-    """Canonical Batch loader over restartably generated AntM2C shards."""
+    """Stream batches from AntM2C interaction shards and shared item features."""
 
     dataset_name = "antm2c"
 
@@ -691,7 +286,8 @@ class AntM2CCanonicalLoader:
                 )
             }
             contexts = {
-                name: np.load(root / (name + ".npy"), mmap_mode="r") for name in CONTEXT_INDICES
+                name: np.load(root / (name + ".npy"), mmap_mode="r")
+                for name in CONTEXT_FIELDS.values()
             }
             sample_count = len(arrays["labels"])
             if any(
@@ -713,7 +309,7 @@ class AntM2CCanonicalLoader:
                     arrays["domain"][start:stop], torch.float32
                 )
                 context_features["text"] = torch.cat(
-                    [context_features[name] for name in CONTEXT_INDICES], dim=-1
+                    [context_features[name] for name in CONTEXT_FIELDS.values()], dim=-1
                 )
                 item_features: Dict[str, torch.Tensor] = {
                     "id": self._tensor(item_ids[:, None], torch.long)
@@ -750,47 +346,9 @@ class AntM2CCanonicalLoader:
         return dict(self._modalities)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Convert AntM2C TFRecords to training arrays")
-    parser.add_argument("--source-dir", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--shard-size", type=int, default=8_192)
-    parser.add_argument("--read-batch-size", type=int, default=256)
-    parser.add_argument("--max-source-files", type=int)
-    args = parser.parse_args(argv)
-    result = convert_tfrecords(
-        args.source_dir,
-        args.output_dir,
-        shard_size=args.shard_size,
-        read_batch_size=args.read_batch_size,
-        max_source_files=args.max_source_files,
-    )
-    print(
-        json.dumps(
-            {
-                "complete": result.complete,
-                "output_dir": str(result.output_dir),
-                "processed_source_files": result.processed_source_files,
-                "manifest_fingerprint": (
-                    result.manifest.fingerprint if result.manifest is not None else None
-                ),
-            },
-            sort_keys=True,
-        )
-    )
-    return 0 if result.complete else 2
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
-
-
 __all__ = [
     "CANONICAL_SCHEMA_VERSION",
     "CANONICAL_STORAGE_FORMAT",
     "AntM2CCanonicalLoader",
-    "CanonicalConversionStatus",
-    "convert_tfrecords",
-    "main",
     "verify_canonical_dataset",
 ]
