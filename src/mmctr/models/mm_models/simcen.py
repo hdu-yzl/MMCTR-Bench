@@ -1,6 +1,6 @@
 """SimCEN multimodal recommendation model."""
 
-from typing import Mapping, Sequence, Tuple
+from typing import Mapping, Optional, Sequence, Tuple
 
 import torch
 
@@ -166,6 +166,7 @@ class SimCEN(_PooledMultimodalModel):
             activation=None,
         )
         self.prediction_fusion = ConcatenateFusion(("ego", "view1", "view2"), hidden_dims[-1] // 3)
+        self.sequence_fusion: Optional[torch.nn.Module] = None
 
     def _contrastive_loss(
         self, ego: torch.Tensor, view1: torch.Tensor, view2: torch.Tensor
@@ -183,9 +184,9 @@ class SimCEN(_PooledMultimodalModel):
         """Score the three expert views and return their weighted contrastive loss."""
 
         target = self.project_target(batch)
+        sequence = self.project_history(batch)
         history = {
-            name: self.masked_pool(values, batch.history_mask)
-            for name, values in self.project_history(batch).items()
+            name: self.masked_pool(values, batch.history_mask) for name, values in sequence.items()
         }
         fields = torch.stack(
             [target[name] for name in self.feature_names]
@@ -198,7 +199,10 @@ class SimCEN(_PooledMultimodalModel):
         view1 = ego + view1
         view2 = ego + view2
         fused = self.prediction_fusion({"ego": ego, "view1": view1, "view2": view2})
-        logits = self.out_put(fused.fused)
+        prediction = fused.fused
+        if self.sequence_fusion is not None:
+            prediction = self.sequence_fusion(prediction, target, sequence, batch.history_mask)
+        logits = self.out_put(prediction)
         auxiliary = self.auxiliary_weight * self._contrastive_loss(ego, view1, view2)
         return ModelOutput(
             logits,

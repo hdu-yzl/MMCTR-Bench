@@ -6,7 +6,12 @@ import torch
 from mmctr.core import ContractError
 from mmctr.models.common.components.fusion import FusionOutput
 from mmctr.training.optimizers import PhasedAdam, build_optimizer
-from .operators import LOCAL_FUSIONS, build_diagnostic_fusion, validate_fusion_setting
+from .operators import (
+    LOCAL_FUSIONS,
+    SEQUENCE_FUSIONS,
+    build_diagnostic_fusion,
+    validate_fusion_setting,
+)
 
 # Fusion module attributes replaced for each supported model.
 NATIVE_SITES = {
@@ -70,6 +75,23 @@ class FusionReplacement(torch.nn.Module):
         return result, result.fused.new_zeros(shape)
 
 
+class SequencePredictionFusion(torch.nn.Module):
+    """Add target-conditioned history information to the native prediction features."""
+
+    def __init__(self, method, names, dimension, output_dim, config):
+        super().__init__()
+        self.names = tuple(names)
+        self.operator = build_diagnostic_fusion(method, dimension, names, config)
+        self.projection = torch.nn.Linear(self.operator.output_dim, output_dim)
+
+    def forward(self, prediction, target, history, mask):
+        target = {name: target[name] for name in self.names}
+        history = {name: history[name] for name in self.names}
+        fused = self.operator(target, history, mask)
+        correction = self.projection(fused.fused)
+        return prediction + correction.masked_fill(~mask.any(dim=1, keepdim=True), 0)
+
+
 class FusionModel(torch.nn.Module):
     def __init__(self, backbone, sites):
         super().__init__()
@@ -105,7 +127,24 @@ def attach(trainer, setting):
             raise ContractError("GMMF fusion must be attached before phased training starts")
     detail: Dict[str, Any]
     operator_config = setting.get("operator_config", {})
-    if method in LOCAL_FUSIONS and name in NATIVE_SITES:
+    if name in ("gmmf", "simcen") and method in SEQUENCE_FUSIONS:
+        history_names = getattr(model, "history_feature_names", model.feature_names)
+        names = tuple(n for n in model.feature_names if n in history_names)
+        model.sequence_fusion = SequencePredictionFusion(
+            method,
+            names,
+            model.projection_dim,
+            model.prediction_fusion.output_dim,
+            operator_config,
+        )
+        result = model
+        detail = {
+            "structure_policy": "native_features_with_sequence_fusion",
+            "pure_fusion_ablation": False,
+            "fusion_inputs": list(names),
+            "native_training_phases_preserved": True,
+        }
+    elif method in LOCAL_FUSIONS and name in NATIVE_SITES:
         sites = NATIVE_SITES[name]
         for site in sites:
             old = getattr(model, site)

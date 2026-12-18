@@ -21,8 +21,7 @@ PAPER_FUSIONS = LOCAL_FUSIONS + SEQUENCE_FUSIONS
 
 
 def validate_fusion_setting(model_name: str, method: str) -> None:
-    methods = LOCAL_FUSIONS if model_name in {"gmmf", "simcen"} else PAPER_FUSIONS
-    if method not in methods:
+    if method not in PAPER_FUSIONS:
         raise ContractError("invalid fusion setting: {}/{}".format(model_name, method))
 
 

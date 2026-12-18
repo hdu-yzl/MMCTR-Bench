@@ -5,9 +5,8 @@ from dataclasses import replace
 import pytest
 import torch
 
-from mmctr.analysis.fusion.operators import LOCAL_FUSIONS
+from mmctr.analysis.fusion.operators import PAPER_FUSIONS
 from mmctr.analysis.fusion.trainer import attach
-from mmctr.core import ContractError
 from mmctr.training.entrypoint import Trainer
 from tests.fixtures.training import isolated_project_config, prepare_fixture
 
@@ -76,14 +75,15 @@ def test_cat_preserves_native_predictions_losses_and_gradients(make_trainer, mod
             torch.testing.assert_close(parameter.grad, gradients[name], rtol=0, atol=0)
 
 
-def test_gmmf_fusion_keeps_phase_schedule_rates_and_parameter_updates(make_trainer):
+@pytest.mark.parametrize("method", ["maf", "dta", "dmf"])
+def test_gmmf_fusion_keeps_phase_schedule_rates_and_parameter_updates(make_trainer, method):
     trainer = make_trainer("gmmf")
     original = trainer.model
     optimizer_options = [
         {key: value for key, value in group.items() if key != "params"}
         for group in trainer.engine.optimizer.param_groups
     ]
-    attach(trainer, {"method": "maf"})
+    attach(trainer, {"method": method, "operator_config": {"dmf_mlp_dims": [16, 8]}})
     assert [
         {key: value for key, value in group.items() if key != "params"}
         for group in trainer.engine.optimizer.param_groups
@@ -105,39 +105,8 @@ def test_gmmf_fusion_keeps_phase_schedule_rates_and_parameter_updates(make_train
 
 
 @pytest.mark.parametrize("model_name", ["gmmf", "simcen"])
-@pytest.mark.parametrize("method", ["dta", "dmf"])
-def test_invalid_fusion_setting_fails_before_data_loading_or_model_changes(
-    make_trainer, tmp_path, model_name, method
-):
-    from mmctr.analysis.fusion.run import main
-
-    with pytest.raises(SystemExit) as error:
-        main(
-            [
-                "--model",
-                model_name,
-                "--method",
-                method,
-                "--dataset-config",
-                str(tmp_path / "missing.yaml"),
-            ]
-        )
-    assert error.value.code == 2
-
-    trainer = make_trainer(model_name)
-    original, optimizer = trainer.model, trainer.engine.optimizer
-    state = {name: value.clone() for name, value in original.state_dict().items()}
-    with pytest.raises(ContractError, match="fusion setting"):
-        attach(trainer, {"method": method})
-    assert trainer.model is original
-    assert trainer.engine.optimizer is optimizer
-    for name, value in original.state_dict().items():
-        torch.testing.assert_close(value, state[name], rtol=0, atol=0)
-
-
-@pytest.mark.parametrize("model_name", ["gmmf", "simcen"])
-@pytest.mark.parametrize("method", LOCAL_FUSIONS)
-def test_local_fusion_retains_native_losses_and_trains_through_checkpoint_selection(
+@pytest.mark.parametrize("method", PAPER_FUSIONS)
+def test_fusion_retains_native_losses_and_trains_through_checkpoint_selection(
     make_trainer, model_name, method
 ):
     trainer = make_trainer(model_name)
@@ -151,6 +120,8 @@ def test_local_fusion_retains_native_losses_and_trains_through_checkpoint_select
             "method": method,
             "operator_config": {
                 "rank": 2,
+                "attention_dim": 8,
+                "dmf_mlp_dims": [16, 8],
                 "simcen_hidden_units": [24],
                 "T": 2,
                 "fq_num_heads": 2,
@@ -199,3 +170,51 @@ def test_local_fusion_retains_native_losses_and_trains_through_checkpoint_select
     trainer.model.eval()
     with torch.no_grad():
         assert torch.isfinite(trainer.model(empty_history).logits).all()
+
+
+@pytest.mark.parametrize("model_name", ["gmmf", "simcen"])
+@pytest.mark.parametrize("method", ["dta", "dmf"])
+def test_sequence_fusion_uses_masked_history_and_preserves_empty_history(
+    make_trainer, model_name, method
+):
+    trainer = make_trainer(model_name)
+    attach(trainer, {"method": method, "operator_config": {"dmf_mlp_dims": [16, 8]}})
+    fusion = trainer.model.sequence_fusion
+    fusion.eval()
+    width = trainer.model.projection_dim
+    target = {name: torch.randn(2, width) for name in fusion.names}
+    history = {name: torch.randn(2, 3, width, requires_grad=True) for name in fusion.names}
+    mask = torch.tensor([[True, False, True], [False, False, False]])
+    prediction = torch.randn(2, trainer.model.prediction_fusion.output_dim)
+
+    output = fusion(prediction, target, history, mask)
+    torch.testing.assert_close(output[1], prediction[1], rtol=0, atol=0)
+    modified = {
+        name: value.detach().masked_fill(~mask.unsqueeze(-1), 1000)
+        for name, value in history.items()
+    }
+    torch.testing.assert_close(fusion(prediction, target, modified, mask), output)
+    output.sum().backward()
+    gradients = history["id"].grad
+    assert torch.count_nonzero(gradients[mask]) > 0
+    assert torch.count_nonzero(gradients[~mask]) == 0
+    with torch.no_grad():
+        single = fusion(
+            prediction[:1],
+            {name: value[:1] for name, value in target.items()},
+            {name: value[:1] for name, value in history.items()},
+            mask[:1],
+        )
+    assert torch.isfinite(single).all()
+
+
+@pytest.mark.parametrize("model_name", ["gmmf", "simcen"])
+@pytest.mark.parametrize("method", ["dta", "dmf"])
+def test_sequence_fusion_cli_accepts_model_operator_pair(monkeypatch, model_name, method):
+    from mmctr.analysis.fusion import run
+
+    calls = []
+    monkeypatch.setattr(run, "execute", lambda *args: calls.append(args))
+    assert run.main(["--model", model_name, "--method", method]) == 0
+    assert calls[0][0].model == model_name
+    assert calls[0][2]["method"] == method

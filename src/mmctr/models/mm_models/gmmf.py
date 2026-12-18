@@ -164,6 +164,7 @@ class GMMF(_SequenceMultimodalModel):
             activation=None,
         )
         self.prediction_fusion = ConcatenateFusion(("id",) + self.modal_names, self.projection_dim)
+        self.sequence_fusion: Optional[torch.nn.Module] = None
 
     def optimization_parameter_groups(self) -> Mapping[str, Tuple[torch.nn.Parameter, ...]]:
         """Return complete, disjoint parameter groups for external optimizer composition."""
@@ -274,7 +275,15 @@ class GMMF(_SequenceMultimodalModel):
         fields = {"id": target["id"] * gates["id"]}
         fields.update({name: pooled[name] * gates[name] for name in self.modal_names})
         fused = self.prediction_fusion(fields)
-        logits = self.output(self.dnn(torch.cat([fused.fused, user], dim=-1)))
+        prediction = fused.fused
+        if self.sequence_fusion is not None:
+            prediction = self.sequence_fusion(
+                prediction,
+                {"id": target["id"], **differentiated_target},
+                {"id": history["id"], **differentiated_history},
+                batch.history_mask,
+            )
+        logits = self.output(self.dnn(torch.cat([prediction, user], dim=-1)))
         reconstruction = logits.new_zeros(())
         for name in self.modal_names:
             weight = self.reconstruction_weights[name]

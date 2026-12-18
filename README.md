@@ -1,9 +1,6 @@
 # KDD27_MMCTR-Bench
 
-Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**.
-
-Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang,
-Xiuqiang He, Zhong Ming.
+Experiment code for **MMCTR-Bench: A Comprehensive and Diagnostic Benchmark for Multimodal Click-Through Rate Prediction**. Kailiang Hao, Chaohua Yang, Xiongda Chen, Jintao Huang, Yonglin Wei, Dugang Liu, Xing Tang, Xiuqiang He, Zhong Ming.
 
 **Please cite our paper if you use this code. Thanks!**
 
@@ -20,8 +17,6 @@ python -m pip install -e '.[training,data,multimodal]'
 ## Data Preprocessing
 
 See the [data preparation guide](data/README.md) for download links, file layouts and preprocessing commands for each dataset.
-
-Example
 
 ```bash
 python -m mmctr.data.datasets.antm2c --device cuda:0
@@ -70,7 +65,7 @@ python -m mmctr.cli list-datasets
 <!-- MAIN_TABLE_SNAPSHOT_START -->
 ## Reference results
 
-Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029 (`ddof=1`, 420 runs).
+Reference results for 21 models on four datasets, reported as mean ± sample standard deviation over seeds 2025–2029 (`ddof=1`, 419 runs).
 Individual runs may vary with the seed and environment.
 
 <details>
@@ -80,27 +75,27 @@ Individual runs may vary with the seed and environment.
 
 | Model | AUC ↑ (mean ± std) | LogLoss ↓ (mean ± std) |
 |---|---:|---:|
-| autoint | 0.876872 ± 0.001141 | 0.430796 ± 0.003057 |
-| dcn | 0.877555 ± 0.000716 | 0.427266 ± 0.000812 |
-| deepfm | 0.877390 ± 0.000762 | 0.426978 ± 0.001678 |
-| diff_msin | 0.864590 ± 0.012512 | 0.475081 ± 0.040836 |
-| din | 0.876841 ± 0.000934 | 0.429837 ± 0.002637 |
-| dmf | 0.884227 ± 0.001687 | 0.418914 ± 0.004014 |
-| dnn | 0.877122 ± 0.000610 | 0.427930 ± 0.001512 |
-| em3 | 0.877249 ± 0.004876 | 0.441474 ± 0.012958 |
-| gmmf | 0.880366 ± 0.001668 | 0.425214 ± 0.004552 |
-| lmf | 0.889545 ± 0.001488 | 0.403807 ± 0.003053 |
-| m3srec | 0.885317 ± 0.002248 | 0.416456 ± 0.004843 |
-| make | 0.893544 ± 0.003157 | 0.399262 ± 0.005901 |
-| marn | 0.846796 ± 0.030815 | 0.474980 ± 0.044725 |
-| mb | 0.891174 ± 0.000940 | 0.401789 ± 0.001052 |
-| mmmlp | 0.892262 ± 0.000122 | 0.406994 ± 0.003104 |
-| mtfn | 0.887786 ± 0.000465 | 0.407792 ± 0.000890 |
-| naml | 0.875942 ± 0.001390 | 0.431518 ± 0.003567 |
-| pamd | 0.889503 ± 0.000635 | 0.404988 ± 0.001851 |
-| psrq | 0.885641 ± 0.000600 | 0.413156 ± 0.001268 |
-| qarm | 0.890959 ± 0.001526 | 0.407300 ± 0.004566 |
-| simcen | 0.882321 ± 0.001147 | 0.421007 ± 0.003018 |
+| autoint | 0.884128 ± 0.000809 | 0.421399 ± 0.002359 |
+| dcn | 0.884699 ± 0.001107 | 0.419060 ± 0.003393 |
+| deepfm | 0.887097 ± 0.001893 | 0.410402 ± 0.003539 |
+| diff_msin | 0.881637 ± 0.013155 | 0.440979 ± 0.030383 |
+| din | 0.887064 ± 0.001458 | 0.418307 ± 0.004718 |
+| dmf | 0.908311 ± 0.000322 | 0.374496 ± 0.001439 |
+| dnn | 0.884258 ± 0.002401 | 0.420548 ± 0.005119 |
+| em3 | 0.889635 ± 0.004621 | 0.418489 ± 0.014813 |
+| gmmf | 0.886243 ± 0.002975 | 0.410659 ± 0.006689 |
+| lmf | 0.905294 ± 0.000223 | 0.377256 ± 0.000848 |
+| m3srec | 0.899237 ± 0.003106 | 0.390508 ± 0.006807 |
+| make | 0.896653 ± 0.001272 | 0.394648 ± 0.002272 |
+| marn | 0.866871 ± 0.015812 | 0.455690 ± 0.038687 |
+| mb | 0.903311 ± 0.000847 | 0.384100 ± 0.002345 |
+| mmmlp | 0.908270 ± 0.001454 | 0.374370 ± 0.003598 |
+| mtfn | 0.903014 ± 0.000914 | 0.382127 ± 0.001457 |
+| naml | 0.891398 ± 0.000809 | 0.403886 ± 0.001553 |
+| pamd | 0.906366 ± 0.000583 | 0.374789 ± 0.001121 |
+| psrq | 0.894886 ± 0.002341 | 0.403884 ± 0.005997 |
+| qarm | 0.907282 ± 0.001041 | 0.378289 ± 0.011832 |
+| simcen | 0.899257 ± 0.002229 | 0.390400 ± 0.003929 |
 
 ### MicroLens
 
